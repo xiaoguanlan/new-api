@@ -62,6 +62,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet'
+import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import {
   ADMIN_PERMISSION_ACTIONS,
@@ -473,6 +474,31 @@ export function UsersMutateDrawer({
                           {formatQuota(parseQuotaFromDollars(field.value || 0))}
                         </FormDescription>
                         <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+
+                  <FormField
+                    control={form.control}
+                    name='aff_commission_enabled'
+                    render={({ field }) => (
+                      <FormItem>
+                        <div className='flex items-center justify-between gap-2'>
+                          <div className='space-y-0.5'>
+                            <FormLabel>{t('Recharge commission')}</FormLabel>
+                            <FormDescription>
+                              {t(
+                                'When off, top-ups by users invited by this user receive no commission for either side.'
+                              )}
+                            </FormDescription>
+                          </div>
+                          <FormControl>
+                            <Switch
+                              checked={field.value !== false}
+                              onCheckedChange={field.onChange}
+                            />
+                          </FormControl>
+                        </div>
                       </FormItem>
                     )}
                   />

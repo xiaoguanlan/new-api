@@ -67,6 +67,14 @@ func RelayMidjourneyImage(c *gin.Context) {
 		})
 		return
 	}
+	if item, _, ok := service.ResolveMediaCacheForTask(midjourneyTask.MjId, "image"); ok {
+		if service.ProxyMediaCacheRequest(c, item) {
+			return
+		}
+		if err := service.ServeMediaCacheItem(c, item); err == nil {
+			return
+		}
+	}
 	resp, err := httpClient.Get(midjourneyTask.ImageUrl)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{
@@ -131,6 +139,11 @@ func RelayMidjourneyNotify(c *gin.Context) *dto.MidjourneyResponse {
 	midjourneyTask.Status = midjRequest.Status
 	midjourneyTask.FailReason = midjRequest.FailReason
 	err = midjourneyTask.Update()
+	if err == nil && midjourneyTask.Status == "SUCCESS" && common.IsMediaCacheEnabled() && common.ValidateRedirectURL(midjourneyTask.ImageUrl) == nil {
+		go func(userId int, mjId, imageUrl string) {
+			_, _ = service.CacheMidjourneyImage(userId, mjId, imageUrl)
+		}(midjourneyTask.UserId, midjourneyTask.MjId, midjourneyTask.ImageUrl)
+	}
 	if err != nil {
 		return &dto.MidjourneyResponse{
 			Code:        4,
@@ -264,6 +277,11 @@ func RelaySwapFace(c *gin.Context, info *relaycommon.RelayInfo) *dto.MidjourneyR
 		common.SysLog(common.LogText("error consuming Midjourney quota: %s", billingErr.Error()))
 	}
 	err = midjourneyTask.Insert()
+	if err == nil && midjourneyTask.Status == "SUCCESS" && common.IsMediaCacheEnabled() && midjourneyTask.ImageUrl != "" {
+		go func(userId int, mjId, imageUrl string) {
+			_, _ = service.CacheMidjourneyImage(userId, mjId, imageUrl)
+		}(midjourneyTask.UserId, midjourneyTask.MjId, midjourneyTask.ImageUrl)
+	}
 	if err != nil {
 		return service.MidjourneyErrorWrapper(constant.MjRequestError, "insert_midjourney_task_failed")
 	}

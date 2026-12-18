@@ -297,6 +297,15 @@ func GetAllMidjourney(c *gin.Context) {
 			midjourney.ImageUrl = system_setting.ServerAddress + "/mj/image/" + midjourney.MjId
 			items[i] = midjourney
 		}
+	} else if common.IsMediaCacheEnabled() {
+		for i, midjourney := range items {
+			if midjourney != nil && midjourney.Status == "SUCCESS" && midjourney.ImageUrl != "" {
+				if cached, cacheErr := service.CacheMidjourneyImage(midjourney.UserId, midjourney.MjId, midjourney.ImageUrl); cacheErr == nil && cached != "" {
+					midjourney.ImageUrl = cached
+					items[i] = midjourney
+				}
+			}
+		}
 	}
 	pageInfo.SetTotal(int(total))
 	pageInfo.SetItems(items)

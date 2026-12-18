@@ -165,6 +165,15 @@ func serveTaskPluginImageProtocol(c *gin.Context, pinned pluginruntime.PinnedEnd
 			item["b64_json"] = encoded
 		}
 	}
+	if common.IsMediaCacheEnabled() {
+		if encoded, err := common.Marshal(response); err == nil {
+			encoded = service.RewriteGeneratedImageResponseForRequest(c, task.UserId, encoded)
+			var rewritten map[string]any
+			if common.Unmarshal(encoded, &rewritten) == nil && rewritten != nil {
+				response = rewritten
+			}
+		}
+	}
 	c.JSON(http.StatusOK, response)
 }
 

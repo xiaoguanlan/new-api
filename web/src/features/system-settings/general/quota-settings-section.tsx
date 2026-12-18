@@ -23,6 +23,7 @@ import type { Resolver } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import * as z from 'zod'
 
+import { DateTimePicker } from '@/components/datetime-picker'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import {
   Form,
@@ -69,6 +70,11 @@ const quotaSchema = z.object({
     pre_consume_multiplier: z.coerce
       .number({ error: () => i18next.t('Please enter a valid number') })
       .positive({ error: () => i18next.t('Must be greater than 0') }),
+    recharge_commission_enabled: z.boolean(),
+    recharge_commission_start_time: z.coerce.number().min(0),
+    recharge_commission_end_time: z.coerce.number().min(0),
+    recharge_commission_inviter_rate: z.coerce.number().min(0).max(100),
+    recharge_commission_invitee_rate: z.coerce.number().min(0).max(100),
   }),
 })
 
@@ -304,6 +310,152 @@ export function QuotaSettingsSection({
                 )}
               />
             </SettingsFormGridItem>
+
+            <SettingsFormGridItem span='full'>
+              <div className='space-y-1'>
+                <h4 className='font-medium'>{t('Recharge Commission')}</h4>
+                <p className='text-muted-foreground text-xs'>
+                  {t(
+                    'Invited users registered while the switch is on and within the time window receive a commission on top-ups, redemption codes and admin quota increases. Turning off a user\'s switch stops commissions for both sides.'
+                  )}
+                </p>
+              </div>
+            </SettingsFormGridItem>
+
+            <SettingsFormGridItem span='full'>
+              <FormField
+                control={form.control}
+                name='quota_setting.recharge_commission_enabled'
+                render={({ field }) => (
+                  <SettingsSwitchItem>
+                    <SettingsSwitchContent>
+                      <FormLabel>{t('Enable Recharge Commission')}</FormLabel>
+                      <FormDescription>
+                        {t(
+                          'Real-time master switch. When disabled, no new commissions are granted.'
+                        )}
+                      </FormDescription>
+                    </SettingsSwitchContent>
+                    <FormControl>
+                      <Switch
+                        checked={field.value}
+                        onCheckedChange={field.onChange}
+                      />
+                    </FormControl>
+                  </SettingsSwitchItem>
+                )}
+              />
+            </SettingsFormGridItem>
+
+            <FormField
+              control={form.control}
+              name='quota_setting.recharge_commission_start_time'
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>{t('Registration window start')}</FormLabel>
+                  <FormControl>
+                    <DateTimePicker
+                      value={
+                        field.value ? new Date(field.value * 1000) : undefined
+                      }
+                      onChange={(date) =>
+                        field.onChange(
+                          date ? Math.floor(date.getTime() / 1000) : 0
+                        )
+                      }
+                      placeholder={t('No limit')}
+                    />
+                  </FormControl>
+                  <FormDescription>
+                    {t(
+                      'Only users registering inside this window become eligible. Leave empty for no limit.'
+                    )}
+                  </FormDescription>
+                </FormItem>
+              )}
+            />
+
+            <FormField
+              control={form.control}
+              name='quota_setting.recharge_commission_end_time'
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>{t('Registration window end')}</FormLabel>
+                  <FormControl>
+                    <DateTimePicker
+                      value={
+                        field.value ? new Date(field.value * 1000) : undefined
+                      }
+                      onChange={(date) =>
+                        field.onChange(
+                          date ? Math.floor(date.getTime() / 1000) : 0
+                        )
+                      }
+                      placeholder={t('No limit')}
+                    />
+                  </FormControl>
+                  <FormDescription>
+                    {t(
+                      'Eligibility granted before the end time continues after the window closes.'
+                    )}
+                  </FormDescription>
+                </FormItem>
+              )}
+            />
+
+            <FormField
+              control={form.control}
+              name='quota_setting.recharge_commission_inviter_rate'
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>{t('Inviter commission rate (%)')}</FormLabel>
+                  <FormControl>
+                    <Input
+                      type='number'
+                      min={0}
+                      max={100}
+                      step='any'
+                      value={field.value ?? ''}
+                      onChange={field.onChange}
+                      name={field.name}
+                      onBlur={field.onBlur}
+                      ref={field.ref}
+                    />
+                  </FormControl>
+                  <FormDescription>
+                    {t('Percentage of the paid amount granted to the inviter.')}
+                  </FormDescription>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+
+            <FormField
+              control={form.control}
+              name='quota_setting.recharge_commission_invitee_rate'
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>{t('Invitee commission rate (%)')}</FormLabel>
+                  <FormControl>
+                    <Input
+                      type='number'
+                      min={0}
+                      max={100}
+                      step='any'
+                      value={field.value ?? ''}
+                      onChange={field.onChange}
+                      name={field.name}
+                      onBlur={field.onBlur}
+                      ref={field.ref}
+                    />
+                  </FormControl>
+                  <FormDescription>
+                    {t('Percentage of the paid amount granted to the invitee.')}
+                  </FormDescription>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
 
             <FormField
               control={form.control}

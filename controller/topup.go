@@ -121,6 +121,7 @@ func GetTopUpInfo(c *gin.Context) {
 		"amount_options":          operation_setting.GetPaymentSetting().AmountOptions,
 		"discount":                operation_setting.GetPaymentSetting().AmountDiscount,
 		"topup_link":              common.TopUpLink,
+		"recharge_commission":     buildRechargeCommissionInfo(c.GetInt("id")),
 	}
 	common.ApiSuccess(c, data)
 }
@@ -611,4 +612,32 @@ func AdminCompleteTopUp(c *gin.Context) {
 		return
 	}
 	common.ApiSuccess(c, nil)
+}
+
+type rechargeCommissionInfo struct {
+	Enabled       bool    `json:"enabled"`
+	InviterRate   float64 `json:"inviter_rate"`
+	InviteeRate   float64 `json:"invitee_rate"`
+	StartTime     int64   `json:"start_time"`
+	EndTime       int64   `json:"end_time"`
+	Eligible      bool    `json:"eligible"`
+	UserSwitchOff bool    `json:"user_switch_off"`
+}
+
+func buildRechargeCommissionInfo(userId int) rechargeCommissionInfo {
+	quotaSetting := operation_setting.GetQuotaSetting()
+	inviterRate, inviteeRate := operation_setting.RechargeCommissionRates()
+	info := rechargeCommissionInfo{
+		Enabled:     quotaSetting.RechargeCommissionEnabled,
+		InviterRate: inviterRate,
+		InviteeRate: inviteeRate,
+		StartTime:   quotaSetting.RechargeCommissionStartTime,
+		EndTime:     quotaSetting.RechargeCommissionEndTime,
+	}
+	user, err := model.GetUserById(userId, false)
+	if err == nil && user != nil {
+		info.Eligible = user.AffCommissionEnrolledAt > 0
+		info.UserSwitchOff = user.AffCommissionEnabled != nil && !*user.AffCommissionEnabled
+	}
+	return info
 }

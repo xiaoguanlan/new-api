@@ -43,6 +43,7 @@ type SystemInstanceRuntimeInfo struct {
 
 type SystemInstanceHostInfo struct {
 	Hostname string `json:"hostname"`
+	Address  string `json:"address,omitempty"`
 }
 
 type SystemInstanceResources struct {
@@ -104,6 +105,7 @@ func ReportCurrentSystemInstance() error {
 		},
 		Host: SystemInstanceHostInfo{
 			Hostname: hostname,
+			Address:  common.GetEnvOrDefaultString("NODE_ADDRESS", ""),
 		},
 		Resources: SystemInstanceResources{
 			CPU: SystemInstanceResourceUsage{

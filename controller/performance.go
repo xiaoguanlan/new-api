@@ -12,6 +12,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/logger"
+	"github.com/QuantumNous/new-api/service"
 	"github.com/gin-gonic/gin"
 )
 
@@ -156,6 +157,21 @@ func ResetPerformanceStats(c *gin.Context) {
 	common.ResetDiskCacheStats()
 
 	common.ApiSuccessT(c, "Statistics reset", nil)
+}
+
+// GetMediaCacheStats returns the local media cache usage for the settings page.
+func GetMediaCacheStats(c *gin.Context) {
+	common.ApiSuccess(c, service.GetMediaCacheStats())
+}
+
+// ClearMediaCache removes expired and over-cap media cache files.
+func ClearMediaCache(c *gin.Context) {
+	deleted, freed := service.CleanupMediaCache()
+	common.ApiSuccess(c, gin.H{
+		"deleted_count": deleted,
+		"freed_bytes":   freed,
+		"stats":         service.GetMediaCacheStats(),
+	})
 }
 
 // ForceGC 强制执行 GC

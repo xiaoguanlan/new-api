@@ -375,3 +375,20 @@ func InjectTieredBillingInfo(other *model.LogOther, relayInfo *relaycommon.Relay
 		}
 	}
 }
+
+// attachMediaCacheURLs surfaces locally cached media URLs on consume logs so the
+// record detail can show video/image previews without upstream addresses.
+func attachMediaCacheURLs(ctx *gin.Context, other *model.LogOther) {
+	if ctx == nil || other == nil {
+		return
+	}
+	value, exists := ctx.Get(MediaCacheURLsContextKey)
+	if !exists {
+		return
+	}
+	urls, ok := value.([]string)
+	if !ok || len(urls) == 0 {
+		return
+	}
+	other.SetPublic("media_urls", urls)
+}

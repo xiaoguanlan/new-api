@@ -723,6 +723,166 @@ export function PerformanceSection(props: Props) {
           </>
         )}
       </div>
+      <Separator />
+      <MediaCacheSection />
     </SettingsSection>
+  )
+}
+
+type MediaCacheStatsResponse = {
+  enabled: boolean
+  dir: string
+  item_count: number
+  total_bytes: number
+  max_size_bytes: number
+  retention_seconds: number
+}
+
+function MediaCacheSection() {
+  const { t } = useTranslation()
+  const updateOption = useUpdateOption()
+  const [stats, setStats] = useState<MediaCacheStatsResponse | null>(null)
+  const [enabled, setEnabled] = useState(false)
+  const [dir, setDir] = useState('')
+  const [maxSizeGb, setMaxSizeGb] = useState(10)
+  const [retentionHours, setRetentionHours] = useState(24)
+  const [hideUpstream, setHideUpstream] = useState(true)
+  const [loaded, setLoaded] = useState(false)
+
+  const fetchMedia = useCallback(async () => {
+    try {
+      const res = await api.get('/api/performance/media_cache')
+      if (res.data?.success && res.data.data) {
+        const data = res.data.data as MediaCacheStatsResponse
+        setStats(data)
+        if (!loaded) {
+          setEnabled(data.enabled)
+          setDir(data.dir || '')
+          setMaxSizeGb(
+            data.max_size_bytes > 0 ? data.max_size_bytes / (1024 ** 3) : 10
+          )
+          setRetentionHours(
+            data.retention_seconds > 0 ? data.retention_seconds / 3600 : 24
+          )
+          setLoaded(true)
+        }
+      }
+    } catch (error) {
+      handleServerError(error)
+    }
+  }, [loaded])
+
+  useEffect(() => {
+    void fetchMedia()
+  }, [fetchMedia])
+
+  const save = async () => {
+    await updateOption.mutateAsync({
+      key: 'media_cache_setting.enabled',
+      value: enabled,
+    })
+    await updateOption.mutateAsync({
+      key: 'media_cache_setting.dir',
+      value: dir,
+    })
+    await updateOption.mutateAsync({
+      key: 'media_cache_setting.max_size_gb',
+      value: maxSizeGb,
+    })
+    await updateOption.mutateAsync({
+      key: 'media_cache_setting.retention_hours',
+      value: retentionHours,
+    })
+    await updateOption.mutateAsync({
+      key: 'media_cache_setting.hide_upstream_url',
+      value: hideUpstream,
+    })
+    toast.success(t('Saved'))
+    await fetchMedia()
+  }
+
+  const cleanup = async () => {
+    try {
+      const res = await api.delete('/api/performance/media_cache')
+      if (res.data?.success) {
+        toast.success(t('Media cache cleaned'))
+        await fetchMedia()
+      }
+    } catch (error) {
+      handleServerError(error)
+    }
+  }
+
+  return (
+    <div className='space-y-4 rounded-lg border p-4'>
+      <div className='flex items-center justify-between gap-2'>
+        <div>
+          <p className='text-sm font-medium'>{t('Media local cache')}</p>
+          <p className='text-muted-foreground text-xs'>
+            {t(
+              'Cache generated videos, images and audio on local disk and serve them without exposing upstream URLs.'
+            )}
+          </p>
+        </div>
+        <Switch checked={enabled} onCheckedChange={setEnabled} />
+      </div>
+      <div className='grid grid-cols-1 gap-4 md:grid-cols-3'>
+        <div className='space-y-1'>
+          <FormLabel>{t('Cache directory')}</FormLabel>
+          <Input
+            value={dir}
+            onChange={(event) => setDir(event.target.value)}
+            placeholder={t('Leave empty for data/media-cache')}
+          />
+        </div>
+        <div className='space-y-1'>
+          <FormLabel>{t('Max cache size (GB)')}</FormLabel>
+          <Input
+            type='number'
+            min={0}
+            step='any'
+            value={maxSizeGb}
+            onChange={(event) => setMaxSizeGb(Number(event.target.value))}
+          />
+        </div>
+        <div className='space-y-1'>
+          <FormLabel>{t('Retention (hours)')}</FormLabel>
+          <Input
+            type='number'
+            min={0}
+            step='any'
+            value={retentionHours}
+            onChange={(event) => setRetentionHours(Number(event.target.value))}
+          />
+        </div>
+      </div>
+      <div className='flex items-center gap-2'>
+        <Switch checked={hideUpstream} onCheckedChange={setHideUpstream} />
+        <span className='text-sm'>
+          {t('Hide upstream URLs in responses')}
+        </span>
+      </div>
+      {stats && (
+        <div className='text-muted-foreground flex flex-wrap gap-4 text-xs'>
+          <span>
+            {t('Cached files')}: {stats.item_count}
+          </span>
+          <span>
+            {t('Used space')}: {formatBytes(stats.total_bytes)}
+          </span>
+          <span>
+            {t('Current directory')}: {stats.dir}
+          </span>
+        </div>
+      )}
+      <div className='flex gap-2'>
+        <Button size='sm' onClick={save} disabled={updateOption.isPending}>
+          {t('Save')}
+        </Button>
+        <Button size='sm' variant='outline' onClick={cleanup}>
+          {t('Clean expired and over-cap now')}
+        </Button>
+      </div>
+    </div>
   )
 }

@@ -51,6 +51,8 @@ export const userSchema = z.object({
   aff_quota: z.number().optional(),
   aff_history_quota: z.number().optional(),
   inviter_id: z.number().optional(),
+  aff_commission_enabled: z.boolean().nullable().optional(),
+  aff_commission_enrolled_at: z.number().optional(),
   linux_do_id: z.string().optional(),
   status: userStatusSchema,
   role: userRoleSchema,
@@ -125,6 +127,7 @@ export interface UserFormData {
   quota?: number // Only used when updating user
   group?: string // Only used when updating user
   remark?: string // Only used when updating user
+  aff_commission_enabled?: boolean | null // Only used when updating user
   admin_permissions?: AdminPermissionMatrix
 }
 

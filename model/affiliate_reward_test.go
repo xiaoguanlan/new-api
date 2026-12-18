@@ -1,0 +1,215 @@
+package model
+
+import (
+	"testing"
+
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+)
+
+func resetCommissionSettingForTest(t *testing.T) {
+	t.Helper()
+	orig := *operation_setting.GetQuotaSetting()
+	t.Cleanup(func() {
+		operation_setting.WithQuotaSettingLock(func(s *operation_setting.QuotaSetting) {
+			*s = orig
+		})
+	})
+}
+
+func setCommissionSettingForTest(enabled bool, inviter, invitee float64) {
+	operation_setting.WithQuotaSettingLock(func(s *operation_setting.QuotaSetting) {
+		s.RechargeCommissionEnabled = enabled
+		s.RechargeCommissionInviterRate = inviter
+		s.RechargeCommissionInviteeRate = invitee
+	})
+}
+
+func TestApplyRechargeCommissionUsesPaidMoneyAndBothRates(t *testing.T) {
+	truncateTables(t)
+	resetCommissionSettingForTest(t)
+	oldQPU := common.QuotaPerUnit
+	common.QuotaPerUnit = 500000
+	t.Cleanup(func() { common.QuotaPerUnit = oldQPU })
+
+	inviter := User{Username: "commission-inviter", Password: "x", AffCode: "c-inviter", Status: common.UserStatusEnabled, Role: common.RoleCommonUser}
+	require.NoError(t, DB.Create(&inviter).Error)
+	invitee := User{Username: "commission-invitee", Password: "x", AffCode: "c-invitee", Status: common.UserStatusEnabled, Role: common.RoleCommonUser, InviterId: inviter.Id, AffCommissionEnrolledAt: common.GetTimestamp()}
+	require.NoError(t, DB.Create(&invitee).Error)
+
+	setCommissionSettingForTest(true, 3, 1)
+	// 10 USD paid -> 5,000,000 quota base; inviter 3%=150,000, invitee 1%=50,000.
+	require.NoError(t, DB.Transaction(func(tx *gorm.DB) error {
+		return ApplyRechargeCommissionTx(tx, invitee.Id, AffiliateRewardSourceTopup, "TRADE-1", 10, 5_000_000)
+	}))
+
+	var gotInviter, gotInvitee User
+	require.NoError(t, DB.First(&gotInviter, inviter.Id).Error)
+	require.NoError(t, DB.First(&gotInvitee, invitee.Id).Error)
+	assert.Equal(t, 150000, gotInviter.AffQuota)
+	assert.Equal(t, 150000, gotInviter.AffHistoryQuota)
+	assert.Equal(t, 50000, gotInvitee.AffQuota)
+	assert.Equal(t, 50000, gotInvitee.AffHistoryQuota)
+
+	var records []AffiliateRewardRecord
+	require.NoError(t, DB.Order("id asc").Find(&records).Error)
+	require.Len(t, records, 2)
+	assert.Equal(t, AffiliateRewardTypeRechargeCommission, records[0].Type)
+	assert.Equal(t, 10.0, records[0].BaseMoney)
+	assert.Equal(t, int64(5000000), records[0].BaseQuota)
+	assert.EqualValues(t, 150000, records[0].Quota)
+}
+
+func TestApplyRechargeCommissionStopsWhenDisabled(t *testing.T) {
+	truncateTables(t)
+	resetCommissionSettingForTest(t)
+
+	inviter := User{Username: "commission-off-inviter", Password: "x", AffCode: "c-off-inviter"}
+	require.NoError(t, DB.Create(&inviter).Error)
+	disabled := false
+	invitee := User{Username: "commission-off-invitee", Password: "x", AffCode: "c-off-invitee", InviterId: inviter.Id, AffCommissionEnrolledAt: common.GetTimestamp(), AffCommissionEnabled: &disabled}
+	require.NoError(t, DB.Create(&invitee).Error)
+
+	setCommissionSettingForTest(true, 5, 5)
+	require.NoError(t, DB.Transaction(func(tx *gorm.DB) error {
+		return ApplyRechargeCommissionTx(tx, invitee.Id, AffiliateRewardSourceTopup, "TRADE-2", 10, 5_000_000)
+	}))
+	var got User
+	require.NoError(t, DB.First(&got, inviter.Id).Error)
+	assert.Zero(t, got.AffQuota)
+
+	// Inviter-level off switch stops commissions for both sides.
+	enabled := true
+	require.NoError(t, DB.Model(&User{}).Where("id = ?", invitee.Id).Updates(map[string]any{"aff_commission_enabled": &enabled}).Error)
+	require.NoError(t, DB.Model(&User{}).Where("id = ?", inviter.Id).Updates(map[string]any{"aff_commission_enabled": &disabled}).Error)
+	require.NoError(t, DB.Transaction(func(tx *gorm.DB) error {
+		return ApplyRechargeCommissionTx(tx, invitee.Id, AffiliateRewardSourceTopup, "TRADE-3", 10, 5_000_000)
+	}))
+	require.NoError(t, DB.First(&got, inviter.Id).Error)
+	assert.Zero(t, got.AffQuota)
+}
+
+func TestTopUpCompletionGrantsRechargeCommissionForEpay(t *testing.T) {
+	truncateTables(t)
+	resetCommissionSettingForTest(t)
+	oldQPU := common.QuotaPerUnit
+	common.QuotaPerUnit = 500000
+	t.Cleanup(func() { common.QuotaPerUnit = oldQPU })
+
+	inviter := User{Username: "epay-commission-inviter", Password: "x", AffCode: "epay-c-inviter", Status: common.UserStatusEnabled}
+	require.NoError(t, DB.Create(&inviter).Error)
+	invitee := User{Username: "epay-commission-invitee", Password: "x", AffCode: "epay-c-invitee", Status: common.UserStatusEnabled, InviterId: inviter.Id, AffCommissionEnrolledAt: common.GetTimestamp()}
+	require.NoError(t, DB.Create(&invitee).Error)
+
+	setCommissionSettingForTest(true, 3, 1)
+	order := TopUp{
+		UserId:          invitee.Id,
+		Amount:          2,
+		Money:           10.0,
+		TradeNo:         "EPAY-COMMISSION-1",
+		PaymentMethod:   "alipay",
+		PaymentProvider: PaymentProviderEpay,
+		CreateTime:      common.GetTimestamp(),
+		Status:          common.TopUpStatusPending,
+	}
+	require.NoError(t, DB.Create(&order).Error)
+
+	alreadyDone, err := RechargeEpay(order.TradeNo, "alipay", "127.0.0.1", "10.00")
+	require.NoError(t, err)
+	assert.False(t, alreadyDone)
+
+	// 10 USD * 500000 = 5,000,000 credited; inviter 3% = 150,000, invitee 1% = 50,000.
+	var gotInviter, gotInvitee User
+	require.NoError(t, DB.First(&gotInviter, inviter.Id).Error)
+	require.NoError(t, DB.First(&gotInvitee, invitee.Id).Error)
+	assert.Equal(t, 150000, gotInviter.AffQuota)
+	assert.Equal(t, 50000, gotInvitee.AffQuota)
+
+	// Duplicate callback is idempotent: no second commission.
+	alreadyDone, err = RechargeEpay(order.TradeNo, "alipay", "127.0.0.1", "10.00")
+	require.NoError(t, err)
+	assert.True(t, alreadyDone)
+	require.NoError(t, DB.First(&gotInviter, inviter.Id).Error)
+	assert.Equal(t, 150000, gotInviter.AffQuota)
+
+	// Global switch off stops new commissions.
+	setCommissionSettingForTest(false, 3, 1)
+	order2 := TopUp{UserId: invitee.Id, Amount: 2, Money: 10.0, TradeNo: "EPAY-COMMISSION-2", PaymentMethod: "alipay", PaymentProvider: PaymentProviderEpay, CreateTime: common.GetTimestamp(), Status: common.TopUpStatusPending}
+	require.NoError(t, DB.Create(&order2).Error)
+	_, err = RechargeEpay(order2.TradeNo, "alipay", "127.0.0.1", "10.00")
+	require.NoError(t, err)
+	require.NoError(t, DB.First(&gotInviter, inviter.Id).Error)
+	assert.Equal(t, 150000, gotInviter.AffQuota)
+}
+
+func TestRedeemAndAdminAdjustGrantRechargeCommission(t *testing.T) {
+	truncateTables(t)
+	resetCommissionSettingForTest(t)
+	oldQPU := common.QuotaPerUnit
+	common.QuotaPerUnit = 500000
+	t.Cleanup(func() { common.QuotaPerUnit = oldQPU })
+
+	inviter := User{Username: "adj-commission-inviter", Password: "x", AffCode: "adj-c-inviter", Status: common.UserStatusEnabled}
+	require.NoError(t, DB.Create(&inviter).Error)
+	invitee := User{Username: "adj-commission-invitee", Password: "x", AffCode: "adj-c-invitee", Status: common.UserStatusEnabled, InviterId: inviter.Id, AffCommissionEnrolledAt: common.GetTimestamp()}
+	require.NoError(t, DB.Create(&invitee).Error)
+
+	setCommissionSettingForTest(true, 3, 1)
+
+	// Redemption code credits 1,000,000 quota -> inviter 30,000, invitee 10,000.
+	redemption := Redemption{Key: "commission-redemption-key-00000001", Name: "commission", Quota: 1_000_000, Status: common.RedemptionCodeStatusEnabled, CreatedTime: common.GetTimestamp()}
+	require.NoError(t, redemption.Insert())
+	_, err := Redeem(redemption.Key, invitee.Id)
+	require.NoError(t, err)
+
+	// Admin quota adjustment adds 500,000 -> inviter 15,000, invitee 5,000.
+	_, err = AdjustUserQuota(invitee.Id, common.RoleRootUser, "add", 500_000)
+	require.NoError(t, err)
+
+	var gotInviter, gotInvitee User
+	require.NoError(t, DB.First(&gotInviter, inviter.Id).Error)
+	require.NoError(t, DB.First(&gotInvitee, invitee.Id).Error)
+	assert.Equal(t, 30000+15000, gotInviter.AffQuota)
+	assert.Equal(t, 10000+5000, gotInvitee.AffQuota)
+}
+
+func TestInsertRecordsCommissionEnrollmentOnlyInsideWindow(t *testing.T) {
+	truncateTables(t)
+	resetCommissionSettingForTest(t)
+	operation_setting.WithQuotaSettingLock(func(s *operation_setting.QuotaSetting) {
+		s.RechargeCommissionEnabled = true
+		s.RechargeCommissionStartTime = 100
+		s.RechargeCommissionEndTime = 200
+	})
+
+	inviter := User{Username: "enroll-inviter", Password: "x", AffCode: "enroll-inviter-code", Status: common.UserStatusEnabled}
+	require.NoError(t, DB.Create(&inviter).Error)
+
+	// Window expired: no eligibility.
+	expired := User{Username: "enroll-expired", Password: "password123", AffCode: "enroll-expired-code", Status: common.UserStatusEnabled}
+	require.NoError(t, expired.Insert(inviter.Id))
+	var got User
+	require.NoError(t, DB.First(&got, expired.Id).Error)
+	assert.Zero(t, got.AffCommissionEnrolledAt)
+
+	// Inside window: eligibility is snapshotted at registration.
+	operation_setting.WithQuotaSettingLock(func(s *operation_setting.QuotaSetting) {
+		s.RechargeCommissionStartTime = 0
+		s.RechargeCommissionEndTime = 4102444800 // 2100-01-01
+	})
+	enrolled := User{Username: "enroll-active", Password: "password123", AffCode: "enroll-active-code", Status: common.UserStatusEnabled}
+	require.NoError(t, enrolled.Insert(inviter.Id))
+	var gotEnrolled User
+	require.NoError(t, DB.Where("username = ?", enrolled.Username).First(&gotEnrolled).Error)
+	assert.NotZero(t, gotEnrolled.AffCommissionEnrolledAt)
+
+	// No inviter: not eligible.
+	noInviter := User{Username: "enroll-no-inviter", Password: "password123", AffCode: "enroll-no-inviter-code", Status: common.UserStatusEnabled}
+	require.NoError(t, noInviter.Insert(0))
+	var gotNoInviter User
+	require.NoError(t, DB.Where("username = ?", noInviter.Username).First(&gotNoInviter).Error)
+	assert.Zero(t, gotNoInviter.AffCommissionEnrolledAt)
+}

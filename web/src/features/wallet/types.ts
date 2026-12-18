@@ -136,6 +136,8 @@ export interface TopupInfo {
   discount: Record<number, number>
   /** Optional topup link for purchasing codes */
   topup_link?: string
+  /** Recharge commission promotion info */
+  recharge_commission?: RechargeCommissionInfo
   /** Whether Creem topup is enabled */
   enable_creem_topup?: boolean
   /** Available Creem products */
@@ -156,6 +158,16 @@ export interface TopupInfo {
   payment_compliance_confirmed?: boolean
   /** Current compliance terms version */
   payment_compliance_terms_version?: string
+}
+
+export interface RechargeCommissionInfo {
+  enabled: boolean
+  inviter_rate: number
+  invitee_rate: number
+  start_time: number
+  end_time: number
+  eligible: boolean
+  user_switch_off: boolean
 }
 
 /**
@@ -240,6 +252,10 @@ export interface UserWalletData {
   aff_history_quota: number
   /** Number of successful affiliate invites */
   aff_count: number
+  /** Whether recharge commission user switch is enabled */
+  aff_commission_enabled?: boolean | null
+  /** Whether the user registered inside the commission window */
+  aff_commission_enrolled_at?: number
   /** User group */
   group: string
 }
@@ -286,4 +302,24 @@ export interface BillingHistoryResponse {
  */
 export interface CompleteOrderRequest {
   trade_no: string
+}
+
+export interface AffiliateRewardRecord {
+  id: number
+  user_id: number
+  counterparty_user_id: number
+  type: 'invite_register' | 'recharge_commission'
+  role: 'inviter' | 'invitee'
+  source: string
+  source_id: string
+  base_money: number
+  base_quota: number
+  rate: number
+  quota: number
+  created_at: number
+}
+
+export interface AffiliateRewardsResponse {
+  items: AffiliateRewardRecord[]
+  total: number
 }

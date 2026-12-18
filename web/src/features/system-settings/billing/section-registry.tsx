@@ -71,6 +71,16 @@ const BILLING_SECTIONS = [
               settings['quota_setting.pre_consume_multiplier'],
             enable_free_model_pre_consume:
               settings['quota_setting.enable_free_model_pre_consume'],
+            recharge_commission_enabled:
+              settings['quota_setting.recharge_commission_enabled'],
+            recharge_commission_start_time:
+              settings['quota_setting.recharge_commission_start_time'],
+            recharge_commission_end_time:
+              settings['quota_setting.recharge_commission_end_time'],
+            recharge_commission_inviter_rate:
+              settings['quota_setting.recharge_commission_inviter_rate'],
+            recharge_commission_invitee_rate:
+              settings['quota_setting.recharge_commission_invitee_rate'],
           },
         }}
         complianceConfirmed={

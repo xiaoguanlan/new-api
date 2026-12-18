@@ -83,6 +83,17 @@ func VideoProxy(c *gin.Context) {
 		return
 	}
 
+	if item, absPath, ok := service.ResolveMediaCacheForTask(task.TaskID, "video"); ok {
+		if service.ProxyMediaCacheRequest(c, item) {
+			return
+		}
+		if absPath != "" {
+			if err := service.ServeMediaCacheItem(c, item); err == nil {
+				return
+			}
+		}
+	}
+
 	var descriptor *relaychannel.TaskContentRequest
 	if taskHasPluginExecution(task) {
 		artifacts, projectionErr := projectTaskArtifacts(task)
@@ -290,7 +301,18 @@ func proxyTaskMedia(c *gin.Context, task *model.Task, descriptor *relaychannel.T
 		if c.Request.Method == http.MethodHead || resp.StatusCode == http.StatusNotModified {
 			return nil
 		}
-		if _, err := io.Copy(c.Writer, resp.Body); err != nil {
+		bodyReader := resp.Body
+		if service.IsMediaCachingEnabled() && resp.StatusCode == http.StatusOK && task != nil {
+			if captured, captureErr := io.ReadAll(io.LimitReader(resp.Body, 512<<20)); captureErr == nil && len(captured) > 0 {
+				bodyReader = io.NopCloser(bytes.NewReader(captured))
+				cacheKey := strings.TrimSpace(c.Param("artifact_key"))
+				if cacheKey == "" {
+					cacheKey = "video"
+				}
+				go service.CacheTaskArtifactBytes(task, cacheKey, captured, resp.Header.Get("Content-Type"))
+			}
+		}
+		if _, err := io.Copy(c.Writer, bodyReader); err != nil {
 			logger.LogError(c.Request.Context(), common.LogText("Failed to stream task media: %v", err))
 		}
 		return nil

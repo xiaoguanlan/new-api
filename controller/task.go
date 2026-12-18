@@ -330,9 +330,24 @@ func TaskArtifactContent(c *gin.Context) {
 		writeTaskArtifactError(c, http.StatusNotFound, "artifact_not_found", "Task or artifact not found")
 		return
 	}
+	if common.IsMediaCacheEnabled() && task.Status == model.TaskStatusSuccess {
+		if _, _, ok := service.ResolveMediaCacheForTask(task.TaskID, artifactKey); !ok {
+			CacheTaskArtifactsAfterCompletion(task)
+		}
+	}
 	if task.Status != model.TaskStatusSuccess {
 		writeTaskArtifactError(c, http.StatusConflict, "artifact_not_ready", "Task artifacts are not ready")
 		return
+	}
+	if item, absPath, ok := service.ResolveMediaCacheForTask(task.TaskID, artifactKey); ok {
+		if service.ProxyMediaCacheRequest(c, item) {
+			return
+		}
+		if absPath != "" {
+			if err := service.ServeMediaCacheItem(c, item); err == nil {
+				return
+			}
+		}
 	}
 	if !taskHasPluginExecution(task) {
 		if artifactKey != "video" || !legacyVideoAvailable(task) {

@@ -2,6 +2,7 @@ package model
 
 import (
 	"errors"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/shopspring/decimal"
@@ -68,6 +69,12 @@ func AdjustUserQuota(userID, operatorRole int, mode string, value int) (*UserQuo
 			}
 		}
 		adjustment = UserQuotaAdjustment{UserID: user.Id, Username: user.Username, Before: user.Quota, After: after}
+		increase := after - user.Quota
+		if increase > 0 {
+			if err := ApplyRechargeCommissionTx(tx, userID, AffiliateRewardSourceAdminAdjust, AffiliateCommissionAdminSourceId(userID, time.Now()), 0, int64(increase)); err != nil {
+				return err
+			}
+		}
 		return nil
 	})
 	if err != nil {

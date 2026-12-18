@@ -81,6 +81,7 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"POST /api/user/passkey/verify/finish":         accessTokenAnyRule,
 	"DELETE /api/user/passkey":                     accessTokenScopeRule("account_security:write"),
 	"GET /api/user/aff":                            accessTokenScopeRule("wallet:read"),
+	"GET /api/user/aff/records":                    accessTokenScopeRule("wallet:read"),
 	"GET /api/user/topup/info":                     accessTokenScopeRule("wallet:read"),
 	"GET /api/user/topup/self":                     accessTokenScopeRule("wallet:read"),
 	"POST /api/user/topup":                         accessTokenScopeRule("wallet:write"),
@@ -104,6 +105,11 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"POST /api/user/checkin":                       accessTokenScopeRule("wallet:write"),
 	"GET /api/user/oauth/bindings":                 accessTokenScopeRule("account_security:read"),
 	"DELETE /api/user/oauth/bindings/:provider_id": accessTokenScopeRule("account_security:write"),
+
+	// router/api-router.go: /api/media (capability-authenticated cached media)
+	"GET /api/media/internal/:item_id": accessTokenAnyRule,
+	"GET /api/media/:item_id":          accessTokenAnyRule,
+	"HEAD /api/media/:item_id":         accessTokenAnyRule,
 
 	// router/api-router.go: /api/user (admin)
 	"GET /api/user/":                                   accessTokenScopeRule("user:read"),
@@ -180,6 +186,8 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"POST /api/performance/gc":                     accessTokenScopeRule("ops:write"),
 	"GET /api/performance/logs":                    accessTokenScopeRule("ops:read"),
 	"DELETE /api/performance/logs":                 accessTokenScopeRule("ops:write"),
+	"GET /api/performance/media_cache":             accessTokenScopeRule("ops:read"),
+	"DELETE /api/performance/media_cache":          accessTokenScopeRule("ops:write"),
 	"POST /api/system-task/log-cleanup":            accessTokenScopeRule("ops:write"),
 	"GET /api/system-task/list":                    accessTokenScopeRule("ops:read"),
 	"DELETE /api/system-task/history":              accessTokenScopeRule("ops:write"),

@@ -279,6 +279,11 @@ export type BillingSettings = {
   'quota_setting.enable_free_model_pre_consume': boolean
   'quota_setting.trust_quota_usd': number
   'quota_setting.pre_consume_multiplier': number
+  'quota_setting.recharge_commission_enabled': boolean
+  'quota_setting.recharge_commission_start_time': number
+  'quota_setting.recharge_commission_end_time': number
+  'quota_setting.recharge_commission_inviter_rate': number
+  'quota_setting.recharge_commission_invitee_rate': number
   QuotaPerUnit: number
   USDExchangeRate: number
   'general_setting.quota_display_type': string

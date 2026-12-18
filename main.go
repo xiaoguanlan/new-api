@@ -155,6 +155,9 @@ func main() {
 	// (DB-lease dedup across masters + run history), then start the runner that
 	// schedules and executes them. Master-only execution and the UpdateTask
 	// switch are enforced inside the runner and each handler's Enabled().
+	// Local media cache: eagerly cache generated video/image/audio artifacts.
+	service.OnTaskCompleted = controller.CacheTaskArtifactsAfterCompletion
+
 	controller.RegisterScheduledSystemTasks()
 	service.StartSystemTaskRunner()
 
@@ -374,6 +377,9 @@ func InitResources() error {
 	}
 
 	service.StartAuthArtifactCleanup()
+
+	// Local media cache: expiration and size-cap cleanup for generated media.
+	service.StartMediaCacheCleanup()
 
 	return nil
 }

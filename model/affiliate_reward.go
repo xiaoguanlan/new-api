@@ -1,0 +1,257 @@
+package model
+
+import (
+	"fmt"
+	"math"
+	"time"
+
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
+	"github.com/shopspring/decimal"
+	"gorm.io/gorm"
+)
+
+const (
+	AffiliateRewardTypeInviteRegister     = "invite_register"
+	AffiliateRewardTypeRechargeCommission = "recharge_commission"
+
+	AffiliateRewardRoleInviter = "inviter"
+	AffiliateRewardRoleInvitee = "invitee"
+
+	AffiliateRewardSourceRegister    = "register"
+	AffiliateRewardSourceTopup       = "topup"
+	AffiliateRewardSourceRedemption  = "redemption"
+	AffiliateRewardSourceAdminAdjust = "admin_adjust"
+)
+
+// AffiliateRewardRecord stores one granted invitation reward or recharge
+// commission. Both registration rewards and recharge commissions share this
+// table so the wallet detail list has a single chronological source.
+type AffiliateRewardRecord struct {
+	Id                 int     `json:"id"`
+	UserId             int     `json:"user_id" gorm:"index;index:idx_aff_reward_user_time,priority:1"`
+	CounterpartyUserId int     `json:"counterparty_user_id"`
+	Type               string  `json:"type" gorm:"type:varchar(32);index"`
+	Role               string  `json:"role" gorm:"type:varchar(16)"`
+	Source             string  `json:"source" gorm:"type:varchar(32);index"`
+	SourceId           string  `json:"source_id" gorm:"type:varchar(191);index"`
+	BaseMoney          float64 `json:"base_money"`
+	BaseQuota          int64   `json:"base_quota"`
+	Rate               float64 `json:"rate"`
+	Quota              int64   `json:"quota"`
+	CreatedAt          int64   `json:"created_at" gorm:"bigint;index;index:idx_aff_reward_user_time,priority:2"`
+}
+
+func (AffiliateRewardRecord) TableName() string {
+	return "affiliate_reward_records"
+}
+
+// GetUserAffiliateRewardRecords returns one user's reward records newest first.
+func GetUserAffiliateRewardRecords(userId int, startIdx int, num int) ([]*AffiliateRewardRecord, int64, error) {
+	var records []*AffiliateRewardRecord
+	var total int64
+	if err := DB.Model(&AffiliateRewardRecord{}).Where("user_id = ?", userId).Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	if err := DB.Where("user_id = ?", userId).Order("id desc").Limit(num).Offset(startIdx).Find(&records).Error; err != nil {
+		return nil, 0, err
+	}
+	return records, total, nil
+}
+
+func insertAffiliateRewardRecord(tx *gorm.DB, record *AffiliateRewardRecord) {
+	if record == nil || record.Quota <= 0 {
+		return
+	}
+	if record.CreatedAt == 0 {
+		record.CreatedAt = common.GetTimestamp()
+	}
+	if err := tx.Create(record).Error; err != nil {
+		common.SysError(common.LogText("failed to record affiliate reward: %s", err.Error()))
+	}
+}
+
+func addUserAffiliateQuotaTx(tx *gorm.DB, userId int, quota int64) error {
+	if quota <= 0 {
+		return nil
+	}
+	if quota > common.MaxWalletQuota {
+		quota = common.MaxWalletQuota
+	}
+	result := tx.Model(&User{}).
+		Where("id = ? AND aff_quota <= ?", userId, common.MaxWalletQuota-quota).
+		Updates(map[string]any{
+			"aff_quota":   gorm.Expr("aff_quota + ?", quota),
+			"aff_history": gorm.Expr("aff_history + ?", quota),
+		})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
+}
+
+func userAffCommissionDisabled(user *User) bool {
+	return user != nil && user.AffCommissionEnabled != nil && !*user.AffCommissionEnabled
+}
+
+// RecordInviteRewards inserts registration-reward detail rows after the existing
+// invite quota credits have been applied.
+func RecordInviteRewards(userId, inviterId int) {
+	if userId <= 0 || inviterId <= 0 {
+		return
+	}
+	if common.QuotaForInvitee > 0 {
+		insertAffiliateRewardRecord(DB, &AffiliateRewardRecord{
+			UserId:             userId,
+			CounterpartyUserId: inviterId,
+			Type:               AffiliateRewardTypeInviteRegister,
+			Role:               AffiliateRewardRoleInvitee,
+			Source:             AffiliateRewardSourceRegister,
+			BaseQuota:          int64(common.QuotaForInvitee),
+			Quota:              int64(common.QuotaForInvitee),
+		})
+	}
+	if common.QuotaForInviter > 0 {
+		insertAffiliateRewardRecord(DB, &AffiliateRewardRecord{
+			UserId:             inviterId,
+			CounterpartyUserId: userId,
+			Type:               AffiliateRewardTypeInviteRegister,
+			Role:               AffiliateRewardRoleInviter,
+			Source:             AffiliateRewardSourceRegister,
+			BaseQuota:          int64(common.QuotaForInviter),
+			Quota:              int64(common.QuotaForInviter),
+		})
+	}
+}
+
+// commissionQuotaFromBase converts a commission base into quota units: top-up
+// commissions use the order's actual paid Money (via QuotaPerUnit); sources
+// without a paid Money (redemption codes, admin quota adjustments) pass their
+// credited quota directly.
+func commissionQuotaFromBase(baseMoney float64, baseQuota int64) int64 {
+	if baseMoney > 0 && common.QuotaPerUnit > 0 {
+		quota := decimal.NewFromFloat(baseMoney).
+			Mul(decimal.NewFromFloat(common.QuotaPerUnit)).
+			Floor()
+		if quota.IsPositive() {
+			return quota.IntPart()
+		}
+		return 0
+	}
+	if baseQuota > 0 {
+		return baseQuota
+	}
+	return 0
+}
+
+func commissionAmount(baseQuota int64, rate float64) int64 {
+	if baseQuota <= 0 || rate <= 0 || math.IsNaN(rate) || math.IsInf(rate, 0) {
+		return 0
+	}
+	amount := decimal.NewFromInt(baseQuota).
+		Mul(decimal.NewFromFloat(rate)).
+		Div(decimal.NewFromInt(100)).
+		Floor()
+	if !amount.IsPositive() {
+		return 0
+	}
+	return amount.IntPart()
+}
+
+// ApplyRechargeCommissionTx grants recharge commissions inside the same
+// transaction that credited the triggering top-up, redemption or admin
+// adjustment. It never fails the caller for missing/disabled users; database
+// write errors are returned so the enclosing transaction stays consistent.
+func ApplyRechargeCommissionTx(tx *gorm.DB, inviteeId int, source string, sourceId string, baseMoney float64, baseQuota int64) error {
+	if inviteeId <= 0 || tx == nil {
+		return nil
+	}
+	quotaSetting := operation_setting.GetQuotaSetting()
+	if !quotaSetting.RechargeCommissionEnabled {
+		return nil
+	}
+	inviterRate, inviteeRate := operation_setting.RechargeCommissionRates()
+	if inviterRate <= 0 && inviteeRate <= 0 {
+		return nil
+	}
+
+	var invitee User
+	if err := tx.Select("id", "inviter_id", "aff_commission_enrolled_at", "aff_commission_enabled").
+		First(&invitee, inviteeId).Error; err != nil {
+		if err == gorm.ErrRecordNotFound {
+			return nil
+		}
+		return err
+	}
+	if invitee.AffCommissionEnrolledAt <= 0 || invitee.InviterId <= 0 || userAffCommissionDisabled(&invitee) {
+		return nil
+	}
+	var inviter User
+	if err := tx.Select("id", "aff_commission_enabled").First(&inviter, invitee.InviterId).Error; err != nil {
+		if err == gorm.ErrRecordNotFound {
+			return nil
+		}
+		return err
+	}
+	if userAffCommissionDisabled(&inviter) {
+		return nil
+	}
+
+	baseCommissionQuota := commissionQuotaFromBase(baseMoney, baseQuota)
+	if baseCommissionQuota <= 0 {
+		return nil
+	}
+
+	inviterQuota := commissionAmount(baseCommissionQuota, inviterRate)
+	if inviterQuota > 0 {
+		if err := addUserAffiliateQuotaTx(tx, inviter.Id, inviterQuota); err != nil {
+			if err == gorm.ErrRecordNotFound {
+				return nil
+			}
+			return err
+		}
+		insertAffiliateRewardRecord(tx, &AffiliateRewardRecord{
+			UserId:             inviter.Id,
+			CounterpartyUserId: invitee.Id,
+			Type:               AffiliateRewardTypeRechargeCommission,
+			Role:               AffiliateRewardRoleInviter,
+			Source:             source,
+			SourceId:           sourceId,
+			BaseMoney:          baseMoney,
+			BaseQuota:          baseCommissionQuota,
+			Rate:               inviterRate,
+			Quota:              inviterQuota,
+		})
+	}
+	inviteeQuota := commissionAmount(baseCommissionQuota, inviteeRate)
+	if inviteeQuota > 0 {
+		if err := addUserAffiliateQuotaTx(tx, invitee.Id, inviteeQuota); err != nil {
+			if err == gorm.ErrRecordNotFound {
+				return nil
+			}
+			return err
+		}
+		insertAffiliateRewardRecord(tx, &AffiliateRewardRecord{
+			UserId:             invitee.Id,
+			CounterpartyUserId: inviter.Id,
+			Type:               AffiliateRewardTypeRechargeCommission,
+			Role:               AffiliateRewardRoleInvitee,
+			Source:             source,
+			SourceId:           sourceId,
+			BaseMoney:          baseMoney,
+			BaseQuota:          baseCommissionQuota,
+			Rate:               inviteeRate,
+			Quota:              inviteeQuota,
+		})
+	}
+	return nil
+}
+
+// AffiliateCommissionAdminSourceId builds a stable unique source id for a
+// manual admin quota adjustment, which has no natural order number.
+func AffiliateCommissionAdminSourceId(userId int, now time.Time) string {
+	return fmt.Sprintf("admin_adjust:%d:%d", userId, now.UnixNano())
+}

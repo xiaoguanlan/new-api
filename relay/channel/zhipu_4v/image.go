@@ -120,6 +120,7 @@ func zhipu4vImageHandler(c *gin.Context, resp *http.Response, info *relaycommon.
 	if err != nil {
 		return nil, types.NewError(err, types.ErrorCodeBadResponseBody)
 	}
+	jsonResp = service.RewriteGeneratedImageResponseForRequest(c, info.UserId, jsonResp)
 
 	service.IOCopyBytesGracefully(c, resp, jsonResp)
 

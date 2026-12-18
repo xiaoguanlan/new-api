@@ -29,10 +29,34 @@ import { formatQuota } from '@/lib/format'
 
 import type { UserWalletData } from '../types'
 
+function commissionStatusText(
+  commission: {
+    user_switch_off: boolean
+    eligible: boolean
+  },
+  t: (key: string) => string
+): string {
+  if (commission.user_switch_off) {
+    return t('Your commission switch is turned off')
+  }
+  if (commission.eligible) {
+    return t('You are eligible for recharge commission')
+  }
+  return t('Register through a referral link during the event to qualify')
+}
+
 interface AffiliateRewardsCardProps {
   user: UserWalletData | null
   affiliateLink: string
   onTransfer: () => void
+  onViewDetails?: () => void
+  commission?: {
+    enabled: boolean
+    inviter_rate: number
+    invitee_rate: number
+    eligible: boolean
+    user_switch_off: boolean
+  }
   complianceConfirmed?: boolean
   loading?: boolean
 }
@@ -41,6 +65,8 @@ export function AffiliateRewardsCard({
   user,
   affiliateLink,
   onTransfer,
+  onViewDetails,
+  commission,
   complianceConfirmed = true,
   loading,
 }: AffiliateRewardsCardProps) {
@@ -98,6 +124,23 @@ export function AffiliateRewardsCard({
           ))}
         </div>
 
+        {commission?.enabled && (
+          <div className='bg-background/70 flex flex-col gap-1 rounded-md border px-3 py-2 text-xs lg:col-span-3'>
+            <div className='flex flex-wrap items-center justify-between gap-2'>
+              <span className='font-medium'>
+                {t('Recharge commission is active')}
+              </span>
+              <span className='text-muted-foreground'>
+                {t('Inviter')} {commission.inviter_rate}% · {t('Invitee')}{' '}
+                {commission.invitee_rate}%
+              </span>
+            </div>
+            <span className='text-muted-foreground'>
+              {commissionStatusText(commission, t)}
+            </span>
+          </div>
+        )}
+
         <div className='flex items-center gap-2'>
           <Input
             value={affiliateLink}
@@ -112,6 +155,16 @@ export function AffiliateRewardsCard({
             tooltip={t('Copy referral link')}
             aria-label={t('Copy referral link')}
           />
+          {onViewDetails && (
+            <Button
+              variant='outline'
+              size='sm'
+              className='h-9 shrink-0 px-3'
+              onClick={onViewDetails}
+            >
+              {t('Details')}
+            </Button>
+          )}
           {hasRewards && (
             <Button
               onClick={onTransfer}
