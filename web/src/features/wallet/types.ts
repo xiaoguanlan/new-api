@@ -39,8 +39,6 @@ export type PaymentResponse = ApiResponse<Record<string, unknown>> & {
   url?: string
 }
 export type StripePaymentResponse = ApiResponse<{ pay_link: string }>
-export type AffiliateCodeResponse = ApiResponse<string>
-export type AffiliateTransferResponse = ApiResponse
 export type CreemPaymentResponse = ApiResponse<{ checkout_url: string }>
 export type WaffoPaymentResponse = ApiResponse<
   { payment_url?: string } | string
@@ -138,6 +136,8 @@ export interface TopupInfo {
   topup_link?: string
   /** Recharge commission promotion info */
   recharge_commission?: RechargeCommissionInfo
+  /** Invite registration reward quotas */
+  invite_registration_rewards?: InviteRegistrationRewardInfo
   /** Whether Creem topup is enabled */
   enable_creem_topup?: boolean
   /** Available Creem products */
@@ -158,6 +158,13 @@ export interface TopupInfo {
   payment_compliance_confirmed?: boolean
   /** Current compliance terms version */
   payment_compliance_terms_version?: string
+}
+
+export interface InviteRegistrationRewardInfo {
+  /** Reward quota granted to the inviter after a valid registration */
+  inviter_quota: number
+  /** Reward quota granted to the invited user after registration */
+  invitee_quota: number
 }
 
 export interface RechargeCommissionInfo {
@@ -225,14 +232,6 @@ export interface AmountRequest {
 }
 
 /**
- * Affiliate quota transfer request
- */
-export interface AffiliateTransferRequest {
-  /** Quota amount to transfer */
-  quota: number
-}
-
-/**
  * User wallet data
  */
 export interface UserWalletData {
@@ -246,12 +245,12 @@ export interface UserWalletData {
   used_quota: number
   /** Total request count */
   request_count: number
-  /** Affiliate quota (pending rewards) */
-  aff_quota: number
-  /** Total affiliate quota earned (historical) */
-  aff_history_quota: number
-  /** Number of successful affiliate invites */
-  aff_count: number
+  /** Pending rewards (affiliate) */
+  aff_quota?: number
+  /** Historical earned rewards (affiliate) */
+  aff_history_quota?: number
+  /** Number of invited users */
+  aff_count?: number
   /** Whether recharge commission user switch is enabled */
   aff_commission_enabled?: boolean | null
   /** Whether the user registered inside the commission window */
@@ -304,22 +303,3 @@ export interface CompleteOrderRequest {
   trade_no: string
 }
 
-export interface AffiliateRewardRecord {
-  id: number
-  user_id: number
-  counterparty_user_id: number
-  type: 'invite_register' | 'recharge_commission'
-  role: 'inviter' | 'invitee'
-  source: string
-  source_id: string
-  base_money: number
-  base_quota: number
-  rate: number
-  quota: number
-  created_at: number
-}
-
-export interface AffiliateRewardsResponse {
-  items: AffiliateRewardRecord[]
-  total: number
-}

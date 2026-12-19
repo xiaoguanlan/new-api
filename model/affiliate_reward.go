@@ -59,6 +59,38 @@ func GetUserAffiliateRewardRecords(userId int, startIdx int, num int) ([]*Affili
 	return records, total, nil
 }
 
+// InvitedUser is the public summary of a user who registered through an
+// inviter's referral code. It intentionally excludes email and other private
+// account data because it is shown to the inviter.
+type InvitedUser struct {
+	Id                      int    `json:"id"`
+	Username                string `json:"username"`
+	DisplayName             string `json:"display_name"`
+	CreatedAt               int64  `json:"created_at"`
+	AffCommissionEnrolledAt int64  `json:"aff_commission_enrolled_at"`
+	AffCommissionEnabled    *bool  `json:"aff_commission_enabled"`
+}
+
+// GetUserInvitedUsers returns users invited by inviterId newest first.
+func GetUserInvitedUsers(inviterId int, startIdx int, num int) ([]*InvitedUser, int64, error) {
+	var invited []*InvitedUser
+	var total int64
+	if err := DB.Model(&User{}).Where("inviter_id = ?", inviterId).Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	err := DB.Model(&User{}).
+		Select("id", "username", "display_name", "created_at", "aff_commission_enrolled_at", "aff_commission_enabled").
+		Where("inviter_id = ?", inviterId).
+		Order("id desc").
+		Limit(num).
+		Offset(startIdx).
+		Scan(&invited).Error
+	if err != nil {
+		return nil, 0, err
+	}
+	return invited, total, nil
+}
+
 func insertAffiliateRewardRecord(tx *gorm.DB, record *AffiliateRewardRecord) {
 	if record == nil || record.Quota <= 0 {
 		return

@@ -479,6 +479,21 @@ func GetAffRecords(c *gin.Context) {
 	common.ApiSuccess(c, pageInfo)
 }
 
+func GetAffInvitedUsers(c *gin.Context) {
+	pageInfo := common.GetPageQuery(c)
+	invited, total, err := model.GetUserInvitedUsers(c.GetInt("id"), pageInfo.GetStartIdx(), pageInfo.GetPageSize())
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	if invited == nil {
+		invited = []*model.InvitedUser{}
+	}
+	pageInfo.SetTotal(int(total))
+	pageInfo.SetItems(invited)
+	common.ApiSuccess(c, pageInfo)
+}
+
 func GetSelf(c *gin.Context) {
 	id := c.GetInt("id")
 	userRole := c.GetInt("role")
@@ -596,6 +611,7 @@ func generateDefaultSidebarConfig(userRole int) string {
 		"enabled":  true,
 		"topup":    true,
 		"personal": true,
+		"referral": true,
 	}
 
 	// 管理员区域 - 根据角色决定

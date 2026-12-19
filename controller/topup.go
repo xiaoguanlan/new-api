@@ -112,16 +112,17 @@ func GetTopUpInfo(c *gin.Context) {
 			}
 			return nil
 		}(),
-		"creem_products":          setting.CreemProducts,
-		"pay_methods":             payMethods,
-		"min_topup":               operation_setting.MinTopUp,
-		"stripe_min_topup":        setting.StripeMinTopUp,
-		"waffo_min_topup":         setting.WaffoMinTopUp,
-		"waffo_pancake_min_topup": setting.WaffoPancakeMinTopUp,
-		"amount_options":          operation_setting.GetPaymentSetting().AmountOptions,
-		"discount":                operation_setting.GetPaymentSetting().AmountDiscount,
-		"topup_link":              common.TopUpLink,
-		"recharge_commission":     buildRechargeCommissionInfo(c.GetInt("id")),
+		"creem_products":              setting.CreemProducts,
+		"pay_methods":                 payMethods,
+		"min_topup":                   operation_setting.MinTopUp,
+		"stripe_min_topup":            setting.StripeMinTopUp,
+		"waffo_min_topup":             setting.WaffoMinTopUp,
+		"waffo_pancake_min_topup":     setting.WaffoPancakeMinTopUp,
+		"amount_options":              operation_setting.GetPaymentSetting().AmountOptions,
+		"discount":                    operation_setting.GetPaymentSetting().AmountDiscount,
+		"topup_link":                  common.TopUpLink,
+		"recharge_commission":         buildRechargeCommissionInfo(c.GetInt("id")),
+		"invite_registration_rewards": buildInviteRegistrationRewardInfo(complianceConfirmed),
 	}
 	common.ApiSuccess(c, data)
 }
@@ -612,6 +613,24 @@ func AdminCompleteTopUp(c *gin.Context) {
 		return
 	}
 	common.ApiSuccess(c, nil)
+}
+
+type inviteRegistrationRewardInfo struct {
+	InviterQuota int `json:"inviter_quota"`
+	InviteeQuota int `json:"invitee_quota"`
+}
+
+// buildInviteRegistrationRewardInfo exposes the registration rewards that are
+// actually granted for a valid invitation. Without compliance confirmation the
+// backend skips those credits, so the info reports zero.
+func buildInviteRegistrationRewardInfo(complianceConfirmed bool) inviteRegistrationRewardInfo {
+	if !complianceConfirmed {
+		return inviteRegistrationRewardInfo{}
+	}
+	return inviteRegistrationRewardInfo{
+		InviterQuota: max(common.QuotaForInviter, 0),
+		InviteeQuota: max(common.QuotaForInvitee, 0),
+	}
 }
 
 type rechargeCommissionInfo struct {

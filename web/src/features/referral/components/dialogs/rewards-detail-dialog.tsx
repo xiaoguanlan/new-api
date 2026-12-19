@@ -25,8 +25,8 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { formatQuota, formatTimestampToDate } from '@/lib/format'
 
-import { getAffiliateRewards } from '../api'
-import type { AffiliateRewardRecord } from '../types'
+import { getAffiliateRewards } from '../../api'
+import type { AffiliateRewardRecord } from '../../types'
 
 interface RewardsDetailDialogProps {
   open: boolean

@@ -83,7 +83,12 @@ describe('security sidebar visibility', () => {
       result.current
         .find((group) => group.id === 'personal')
         ?.items.map((item) => item.title)
-    ).toEqual(['Wallet', 'Profile', 'Security & Access'])
+    ).toEqual([
+        'Wallet',
+        'Profile',
+        'Referral Rewards',
+        'Security & Access',
+      ])
     expect(
       result.current
         .flatMap((group) => group.items)
@@ -117,6 +122,29 @@ describe('security sidebar visibility', () => {
         .flatMap((group) => group.items)
         .some((item) => item.title === 'Security & Access')
     ).toBe(true)
+  })
+})
+
+describe('referral sidebar entry', () => {
+  it('legacy configurations show Referral Rewards after Profile and allow hiding it', () => {
+    const { result } = sidebarFor(
+      { personal: { enabled: true, personal: true, topup: true } },
+      { personal: { enabled: true, personal: true } }
+    )
+    expect(
+      result.current
+        .find((group) => group.id === 'personal')
+        ?.items.map((item) => item.title)
+    ).toEqual(['Wallet', 'Profile', 'Referral Rewards', 'Security & Access'])
+
+    const { result: hiddenResult } = sidebarFor({
+      personal: { enabled: true, referral: false },
+    })
+    expect(
+      hiddenResult.current
+        .flatMap((group) => group.items)
+        .some((item) => item.title === 'Referral Rewards')
+    ).toBe(false)
   })
 })
 

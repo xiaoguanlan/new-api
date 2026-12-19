@@ -7408,6 +7408,27 @@
     "No limit": "No limit",
     "When off, top-ups by users invited by this user receive no commission for either side.": "When off, top-ups by users invited by this user receive no commission for either side.",
     "Saved": "Saved",
-    "Invitee": "Invitee"
+    "Invitee": "Invitee",
+    "Referral Rewards": "Referral Rewards",
+    "Invite new users to register and transfer reward quota to your account balance": "Invite new users to register and transfer reward quota to your account balance",
+    "My Invite Code": "My Invite Code",
+    "Invite Link": "Invite Link",
+    "Copy invite code": "Copy invite code",
+    "Instructions": "Instructions",
+    "Invite new users to register through your invite code or link.": "Invite new users to register through your invite code or link.",
+    "After an invited user tops up, you can receive {{rate}}% of the paid amount as reward quota.": "After an invited user tops up, you can receive {{rate}}% of the paid amount as reward quota.",
+    "After topping up, an invited user can receive {{rate}}% of the paid amount as reward quota.": "After topping up, an invited user can receive {{rate}}% of the paid amount as reward quota.",
+    "Reward quota can be transferred to your account balance at any time.": "Reward quota can be transferred to your account balance at any time.",
+    "Event period: {{start}} to {{end}}": "Event period: {{start}} to {{end}}",
+    "Event period starts at {{start}}": "Event period starts at {{start}}",
+    "Event period ends at {{end}}": "Event period ends at {{end}}",
+    "Transfer Reward Quota": "Transfer Reward Quota",
+    "Transfer reward quota to your account balance": "Transfer reward quota to your account balance",
+    "No transferable rewards": "No transferable rewards",
+    "No invited users yet": "No invited users yet",
+    "Failed to load invited users": "Failed to load invited users",
+    "Event period: No limit": "Event period: No limit",
+    "When an invited user registers, you can receive {{quota}} as a registration reward.": "When an invited user registers, you can receive {{quota}} as a registration reward.",
+    "When an invited user registers, they can receive {{quota}} as a registration reward.": "When an invited user registers, they can receive {{quota}} as a registration reward."
   }
 }

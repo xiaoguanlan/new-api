@@ -127,6 +127,11 @@ export function SidebarModulesCard() {
           description: t('Personal info settings'),
         },
         {
+          key: 'referral',
+          title: t('Referral Rewards'),
+          description: t('Invitation rewards and recharge commissions'),
+        },
+        {
           key: 'security',
           title: t('Security & Access'),
           description: t('Manage your security settings and account access'),

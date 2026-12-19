@@ -213,3 +213,27 @@ func TestInsertRecordsCommissionEnrollmentOnlyInsideWindow(t *testing.T) {
 	require.NoError(t, DB.Where("username = ?", noInviter.Username).First(&gotNoInviter).Error)
 	assert.Zero(t, gotNoInviter.AffCommissionEnrolledAt)
 }
+
+func TestGetUserInvitedUsersReturnsOnlyInviterRecordsNewestFirst(t *testing.T) {
+	truncateTables(t)
+
+	inviter := User{Username: "invited-list-inviter", Password: "x", AffCode: "inv-list-1", Status: common.UserStatusEnabled}
+	other := User{Username: "invited-list-other", Password: "x", AffCode: "inv-list-2", Status: common.UserStatusEnabled}
+	require.NoError(t, DB.Create(&inviter).Error)
+	require.NoError(t, DB.Create(&other).Error)
+
+	first := User{Username: "invited-first", DisplayName: "First Invitee", Password: "x", AffCode: "inv-first", Status: common.UserStatusEnabled, InviterId: inviter.Id, AffCommissionEnrolledAt: 111}
+	second := User{Username: "invited-second", Password: "x", AffCode: "inv-second", Status: common.UserStatusEnabled, InviterId: inviter.Id, AffCommissionEnrolledAt: 222}
+	unrelated := User{Username: "invited-unrelated", Password: "x", AffCode: "inv-unrelated", Status: common.UserStatusEnabled, InviterId: other.Id}
+	require.NoError(t, DB.Create(&first).Error)
+	require.NoError(t, DB.Create(&second).Error)
+	require.NoError(t, DB.Create(&unrelated).Error)
+
+	invited, total, err := GetUserInvitedUsers(inviter.Id, 0, 10)
+	require.NoError(t, err)
+	require.EqualValues(t, 2, total)
+	require.Len(t, invited, 2)
+	assert.Equal(t, second.Id, invited[0].Id)
+	assert.Equal(t, "First Invitee", invited[1].DisplayName)
+	assert.EqualValues(t, 111, invited[1].AffCommissionEnrolledAt)
+}

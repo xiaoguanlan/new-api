@@ -19,6 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import {
   Activity,
   Box,
+  Gift,
   ClipboardList,
   CreditCard,
   FileText,
@@ -120,6 +121,11 @@ export function useSidebarData(): SidebarData {
             title: t('Profile'),
             url: '/profile',
             icon: User,
+          },
+          {
+            title: t('Referral Rewards'),
+            url: '/referral',
+            icon: Gift,
           },
           {
             title: t('Security & Access'),

@@ -132,6 +132,10 @@ export function SidebarModulesSection({
         title: t('Profile'),
         description: t('Personal settings and profile management.'),
       },
+      referral: {
+        title: t('Referral Rewards'),
+        description: t('Invitation rewards and recharge commissions'),
+      },
       security: {
         title: t('Security & Access'),
         description: t('Manage your security settings and account access'),
