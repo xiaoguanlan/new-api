@@ -319,11 +319,70 @@ const WORKFLOWS = {
   },
 };
 
-const VIDEO_MODELS = Object.keys(WORKFLOWS);
+// Capability models group the workflows above by what the caller wants to do.
+// One grouped model accepts a `workflow` field selecting a member workflow, and
+// the driver rewrites the upstream workflow id to it. Raw workflow ids remain
+// callable as passthrough models. A channel model_mapping that maps a grouped
+// model to a concrete workflow overrides the request's `workflow`.
+const CAPABILITIES = {
+  "comfyui-text-to-video": {
+    defaultWorkflow: "minimax_h3_lightx2v_no_pic",
+    workflows: ["minimax_h3_lightx2v_no_pic", "minimax_h3_z0901", "minimax_h3_b99_001"],
+  },
+  "comfyui-first-tail-to-video": {
+    defaultWorkflow: "minimax_h3_lightx2v",
+    workflows: ["minimax_h3_lightx2v", "minimax_h3_b99_002"],
+  },
+  "comfyui-reference-to-video": {
+    defaultWorkflow: "minimax_h3_802",
+    workflows: [
+      "minimax_h3_802",
+      "minimax_h3_801",
+      "minimax_h3_803",
+      "minimax_h3_804",
+      "minimax_h3_805",
+      "minimax_h3_z0902",
+      "minimax_h3_z0903",
+      "minimax_h3_b99_003_12s",
+      "minimax_h3_lightx2v_v5",
+      "minimax_h3_lightx2v_v5_15s",
+    ],
+  },
+  "comfyui-image-audio-to-video": {
+    defaultWorkflow: "minimax_h3_image_audio_to_video",
+    workflows: [
+      "minimax_h3_image_audio_to_video",
+      "minimax_h3_image_audio_to_video_v2",
+      "minimax_h3_image_audio_to_video_v2_15s",
+      "minimax_h3_zm_nono",
+      "minimax_h3_zm_u08",
+      "minimax_h3_zm_u22",
+      "minimax_h3_zm_u24",
+      "minimax_h3_zm_u30",
+    ],
+  },
+  "comfyui-motion-retargeting": {
+    defaultWorkflow: "wan2.2animate-v4-motion_retargeting",
+    workflows: ["wan2.2animate-v4-motion_retargeting"],
+  },
+};
+
+const GROUPED_MODELS = Object.keys(CAPABILITIES);
+const RAW_VIDEO_MODELS = Object.keys(WORKFLOWS);
+const VIDEO_MODELS = GROUPED_MODELS.concat(RAW_VIDEO_MODELS);
 
 // Resolution tiers across the video catalog. Each workflow reports one of the
 // tiers it supports, and AutoDL prices per tier.
 const VIDEO_TIERS = ["480p", "736p", "768p", "960p", "1080p", "1088p", "1440p"];
+const VIDEO_TIER_LABELS = {
+  "480p": { en: "480p", zh: "480p" },
+  "736p": { en: "736p", zh: "736p" },
+  "768p": { en: "768p", zh: "768p" },
+  "960p": { en: "960p", zh: "960p" },
+  "1080p": { en: "1080p", zh: "1080p" },
+  "1088p": { en: "1088p", zh: "1088p" },
+  "1440p": { en: "1440p", zh: "1440p" },
+};
 
 // Sizes are matched to the supported tier by short side.
 const TIER_THRESHOLDS = [480, 736, 768, 960, 1080, 1088, 1440];
@@ -380,6 +439,7 @@ const MEDIA_INPUTS_FIELD = {
 // from the decoder; they are display metadata only.
 const REQUEST_DESCRIPTIONS = {
   prompt: { en: "Text prompt", zh: "文本提示词" },
+  workflow: { en: "Workflow variant", zh: "工作流变体" },
   duration: { en: "Video duration in seconds", zh: "视频时长（秒）" },
   resolution: { en: "Output resolution", zh: "输出分辨率" },
   seed: { en: "Random seed", zh: "随机种子" },
@@ -546,8 +606,134 @@ function buildTTSRequestParameters() {
   return parameters;
 }
 
+// A grouped model forwards the union of its member workflows' parameters, plus
+// the `workflow` selector that picks one. Required flags are true only when
+// every member requires that field.
+function buildCapabilityParameters(capability) {
+  const group = CAPABILITIES[capability];
+  const specifications = group.workflows.map(function (workflow) {
+    return WORKFLOWS[workflow];
+  });
+  const parameters = [
+    {
+      name: "workflow",
+      type: "enum",
+      enum: group.workflows,
+      default: group.defaultWorkflow,
+      description: REQUEST_DESCRIPTIONS.workflow,
+    },
+  ];
+  if (specifications.some((spec) => spec.prompt !== false)) {
+    parameters.push({
+      name: "prompt",
+      type: "string",
+      required: specifications.every((spec) => spec.prompt !== false && (spec.required || []).includes("prompt")),
+      description: REQUEST_DESCRIPTIONS.prompt,
+    });
+  }
+  const durationFields = new Map();
+  for (const spec of specifications) {
+    if (spec.maxDuration === undefined) continue;
+    const field = spec.durationField || "duration";
+    const current = durationFields.get(field) || { max: MIN_DURATION };
+    current.max = Math.max(current.max, spec.maxDuration);
+    durationFields.set(field, current);
+  }
+  for (const [field, value] of durationFields) {
+    parameters.push({
+      name: field,
+      type: "integer",
+      min: MIN_DURATION,
+      max: value.max,
+      default: DEFAULT_DURATION,
+      description: REQUEST_DESCRIPTIONS[field] || REQUEST_DESCRIPTIONS.duration,
+    });
+  }
+  const resolutions = [];
+  for (const spec of specifications) {
+    for (const resolution of spec.resolutions) {
+      if (!resolutions.includes(resolution)) resolutions.push(resolution);
+    }
+  }
+  parameters.push({
+    name: "resolution",
+    type: "enum",
+    enum: resolutions,
+    default: WORKFLOWS[group.defaultWorkflow].defaultResolution,
+    description: REQUEST_DESCRIPTIONS.resolution,
+  });
+  const seeded = specifications.filter((spec) => !spec.noSeed);
+  if (seeded.length) {
+    parameters.push({
+      name: "seed",
+      type: "integer",
+      min: seeded.reduce((minimum, spec) => Math.min(minimum, spec.seedMin === undefined ? 1 : spec.seedMin), Infinity),
+      max: seeded.reduce((maximum, spec) => Math.max(maximum, spec.seedMax === undefined ? SEED_MAX : spec.seedMax), 0),
+      description: REQUEST_DESCRIPTIONS.seed,
+    });
+  }
+  if (specifications.some((spec) => spec.frames)) {
+    for (const name of ["first_frame", "last_frame"]) {
+      parameters.push({
+        name: name,
+        type: "string",
+        required: specifications.every((spec) => spec.frames && (spec.required || []).includes(name)),
+        description: REQUEST_DESCRIPTIONS[name],
+      });
+    }
+  }
+  const imageCount = Math.max(0, ...specifications.map((spec) => spec.images || 0));
+  for (let index = 0; index < imageCount; index += 1) {
+    const name = "ref_image_" + index;
+    parameters.push({
+      name: name,
+      type: "string",
+      required: specifications.every((spec) => (spec.required || []).includes(name)),
+      description: REQUEST_DESCRIPTIONS.ref_image,
+    });
+  }
+  const audioCount = Math.max(0, ...specifications.map((spec) => spec.audios || 0));
+  for (let index = 0; index < audioCount; index += 1) {
+    const name = "ref_audio_" + index;
+    parameters.push({
+      name: name,
+      type: "string",
+      required: specifications.every((spec) => (spec.required || []).includes(name)),
+      description: REQUEST_DESCRIPTIONS.ref_audio,
+    });
+  }
+  for (const key of ["imageInput", "videoInput"]) {
+    const inputs = specifications.map((spec) => spec[key]).filter(Boolean);
+    for (const name of new Set(inputs)) {
+      parameters.push({
+        name: name,
+        type: "string",
+        required: specifications.every((spec) => spec[key] === name && (spec.required || []).includes(name)),
+        description: REQUEST_DESCRIPTIONS[key === "imageInput" ? "ref_image" : "ref_video"],
+      });
+    }
+  }
+  const extras = [];
+  for (const spec of specifications) {
+    for (const name of spec.extra || []) {
+      if (!extras.includes(name)) extras.push(name);
+    }
+  }
+  for (const name of extras) {
+    parameters.push({
+      name: name,
+      type: "string",
+      description: REQUEST_DESCRIPTIONS[name] || { en: name },
+    });
+  }
+  return parameters;
+}
+
 const REQUEST_SCHEMA = {};
-for (const model of VIDEO_MODELS) {
+for (const model of GROUPED_MODELS) {
+  REQUEST_SCHEMA[model] = buildCapabilityParameters(model);
+}
+for (const model of RAW_VIDEO_MODELS) {
   REQUEST_SCHEMA[model] = buildRequestParameters(WORKFLOWS[model]);
 }
 REQUEST_SCHEMA[TTS_MODEL] = buildTTSRequestParameters();
@@ -561,7 +747,7 @@ export const meta = {
     en: "AutoDL ComfyUI workflow inference (video generation and speech synthesis)",
     zh: "AutoDL ComfyUI 工作流推理（视频生成与语音合成）",
   },
-  version: "1.3.3",
+  version: "1.4.0",
   author: { name: "AutoDL" },
   models: VIDEO_MODELS.concat([TTS_MODEL]),
   fetchMode: "per_task",
@@ -570,6 +756,9 @@ export const meta = {
   // reads WAV headers and the retargeting probe reads MP4 headers there. Add
   // more buckets here if an account stores outputs elsewhere.
   allowedHosts: ["cg-comfyui-prod.tos-cn-beijing.volces.com", "codewithgpu-test-1310972338.cos.ap-beijing.myqcloud.com"],
+  // Grouped models report the same facts as their member workflows, so the
+  // default schema covers both. Models that can omit the resolution fact keep
+  // their own profiles below.
   usageSchema: {
     seconds: {
       type: "number",
@@ -621,9 +810,33 @@ export const meta = {
       examples: [{ label: "10s · 1 media input", facts: { seconds: 10, media_inputs: 1 } }],
     },
     {
+      // The grouped capability models may run any member workflow. The motion
+      // retargeting group reports no resolution tier, so its profile is below.
+      models: GROUPED_MODELS.filter(function (model) {
+        return model !== "comfyui-motion-retargeting";
+      }),
+      schema: {
+        seconds: {
+          type: "number",
+          unit: "second",
+          description: { en: "Video generation unit price", zh: "视频生成单价" },
+        },
+        media_inputs: MEDIA_INPUTS_FIELD,
+        resolution: {
+          enum: VIDEO_TIERS,
+          enumLabels: VIDEO_TIER_LABELS,
+          description: { en: "Output video resolution", zh: "输出视频分辨率" },
+        },
+      },
+      examples: [
+        { label: "5s · 768p · 1 media input", facts: { seconds: 5, resolution: "768p", media_inputs: 1 } },
+        { label: "10s · 480p · 3 media inputs", facts: { seconds: 10, resolution: "480p", media_inputs: 3 } },
+      ],
+    },
+    {
       // The retargeted clip follows the reference video's length and no
       // resolution tier affects its price.
-      models: ["wan2.2animate-v4-motion_retargeting"],
+      models: ["wan2.2animate-v4-motion_retargeting", "comfyui-motion-retargeting"],
       schema: {
         seconds: {
           type: "number",
@@ -795,21 +1008,61 @@ function workflowParams(spec) {
   return params.concat(spec.extra || []);
 }
 
+function capabilityOf(model) {
+  const folded = trimmed(model).toLowerCase();
+  for (const name of GROUPED_MODELS) {
+    if (name.toLowerCase() === folded) return name;
+  }
+  return "";
+}
+
+function isWorkflowId(model) {
+  const name = trimmed(model);
+  return name === TTS_MODEL || Object.prototype.hasOwnProperty.call(WORKFLOWS, name);
+}
+
+// The workflow a grouped model should run. An explicit channel mapping onto a
+// raw workflow wins; otherwise the request's `workflow` (top-level or under
+// metadata) selects a member of the capability, falling back to its default.
+function resolveWorkflow(originModel, mappedModel, request) {
+  const origin = trimmed(originModel);
+  const mapped = trimmed(mappedModel);
+  if (isWorkflowId(mapped)) return mapped;
+  const capability = capabilityOf(origin) || capabilityOf(mapped);
+  if (!capability) {
+    if (isWorkflowId(origin)) return origin;
+    throw new Error("unsupported model: " + (origin || mapped));
+  }
+  const group = CAPABILITIES[capability];
+  const metadata = plainObject(request && request.metadata);
+  const requested = trimmed((request && request.workflow) !== undefined ? request.workflow : metadata && metadata.workflow);
+  if (!requested) return group.defaultWorkflow;
+  const folded = requested.toLowerCase();
+  const match = group.workflows.find(function (workflow) {
+    return workflow.toLowerCase() === folded;
+  });
+  if (!match) {
+    throw new Error('workflow "' + requested + '" is not available for ' + capability + "; use one of " + group.workflows.join(", "));
+  }
+  return match;
+}
+
 // Maps the OpenAI image reference onto the workflow's first image input.
-function requestSource(model, request) {
+function requestSource(workflow, request) {
   const source = Object.assign({}, request);
   // /v1/video/generations parses the body into the generic task request, so
   // workflow-specific members may arrive under metadata. Lift only the fields
   // this workflow reads; an explicit top-level member always wins.
   const metadata = plainObject(source.metadata);
   if (metadata) {
-    const allowed = model === TTS_MODEL ? ["prompt_text", "prompt_simple", "audio"].concat(TTS_PARAMS) : workflowParams(WORKFLOWS[model] || {});
+    const allowed = workflow === TTS_MODEL ? ["prompt_text", "prompt_simple", "audio"].concat(TTS_PARAMS) : workflowParams(WORKFLOWS[workflow] || {});
     for (const key of allowed) {
       if (source[key] === undefined && metadata[key] !== undefined) source[key] = metadata[key];
     }
+    if (source.workflow === undefined && metadata.workflow !== undefined) source.workflow = metadata.workflow;
   }
-  if (model === TTS_MODEL) return source;
-  const spec = WORKFLOWS[model] || {};
+  if (workflow === TTS_MODEL) return source;
+  const spec = WORKFLOWS[workflow] || {};
   const reference = trimmed(source.input_reference) || trimmed(source.image);
   if (!reference) return source;
   if (spec.frames) {
@@ -865,10 +1118,6 @@ function workflowBody(model, source) {
   return body;
 }
 
-function upstreamModelOf(ctx) {
-  return trimmed((ctx && ctx.upstreamModel) || (ctx && ctx.model));
-}
-
 function submitUrl(ctx, model) {
   return trimmed(ctx.baseUrl).replace(/\/+$/, "") + "/api/v1/comfyui/comfyui_workflow/" + encodeURIComponent(model);
 }
@@ -918,9 +1167,11 @@ function requireMediaUrl(field, value) {
 }
 
 export function buildSubmitRequest(ctx) {
-  const model = upstreamModelOf(ctx);
-  const body = workflowBody(model, requestSource(model, ctx.requestBody || {}));
-  if (model === TTS_MODEL) {
+  const request = ctx.requestBody || {};
+  const workflow = resolveWorkflow(ctx.model, ctx.upstreamModel, request);
+  const source = requestSource(workflow, request);
+  const body = workflowBody(workflow, source);
+  if (workflow === TTS_MODEL) {
     if (!body.prompt_text) throw new Error("prompt_text is required");
     if (body.prompt_text.length > TTS_TEXT_MAX_LENGTH) {
       throw new Error("prompt_text must be at most " + TTS_TEXT_MAX_LENGTH + " characters");
@@ -929,15 +1180,16 @@ export function buildSubmitRequest(ctx) {
     requireMediaUrl("prompt_simple", body.prompt_simple);
     if (body.emo_ref_audio) requireMediaUrl("emo_ref_audio", body.emo_ref_audio);
   } else {
-    for (const key of WORKFLOWS[model].required) {
+    for (const key of WORKFLOWS[workflow].required) {
       if (!trimmed(body[key])) throw new Error(key + " is required");
     }
   }
   return {
-    url: submitUrl(ctx, model),
+    url: submitUrl(ctx, workflow),
     method: "POST",
     headers: comfyHeaders(ctx),
     body: body,
+    rewriteModel: workflow === trimmed(ctx.upstreamModel) ? "" : workflow,
     action: ctx.action,
   };
 }
@@ -955,14 +1207,17 @@ export function parseSubmitResponse(ctx, resp) {
 }
 
 export function extractUsage(ctx) {
-  const model = upstreamModelOf(ctx);
   const source = ctx.requestBody || {};
-  const mediaInputs = countMediaInputs(source);
-  if (model === TTS_MODEL) {
-    return { seconds: estimatedSpeechSeconds(source), media_inputs: mediaInputs };
+  const workflow = resolveWorkflow(ctx.model, ctx.upstreamModel, source);
+  if (workflow === TTS_MODEL) {
+    const ttsSource = requestSource(workflow, source);
+    return { seconds: estimatedSpeechSeconds(ttsSource), media_inputs: countMediaInputs(workflowBody(workflow, ttsSource)) };
   }
-  const spec = WORKFLOWS[model];
-  if (!spec) throw new Error("unsupported model: " + model);
+  const spec = WORKFLOWS[workflow];
+  if (!spec) throw new Error("unsupported model: " + workflow);
+  const normalizedSource = requestSource(workflow, source);
+  const normalizedBody = workflowBody(workflow, normalizedSource);
+  const mediaInputs = countMediaInputs(normalizedBody);
   // The retargeting workflow follows the reference video's length, so the
   // reservation is its longest sensible clip rather than a client input.
   const raw = spec.maxDuration === undefined ? spec.reserveSeconds : source[spec.durationField || "duration"];
@@ -975,17 +1230,34 @@ export function extractUsage(ctx) {
     media_inputs: mediaInputs,
   };
   if (spec.resolutionFact !== false) {
-    const requested = trimmed(source.resolution);
-    facts.resolution = requested ? resolutionParts(requested).tier : resolutionParts(spec.defaultResolution).tier;
+    const label = supportedLabel(spec, normalizedBody.resolution);
+    facts.resolution = resolutionParts(label).tier || resolutionParts(spec.defaultResolution).tier;
   }
   return facts;
+}
+
+function supportedLabel(spec, requested) {
+  if (!trimmed(requested)) return spec.defaultResolution;
+  return supportedResolution(spec, resolutionParts(requested).tier, resolutionParts(requested).orientation) || spec.defaultResolution;
+}
+
+function workflowOfTask(ctx, result) {
+  const task = plainObject(ctx) ? ctx : {};
+  const origin = trimmed(task.model);
+  const mapped = trimmed(task.upstreamModel);
+  if (isWorkflowId(mapped)) return mapped;
+  if (isWorkflowId(origin)) return origin;
+  const state = plainObject(result && result.plugin_state) || plainObject(task.state) || {};
+  if (isWorkflowId(state.workflow)) return trimmed(state.workflow);
+  if (capabilityOf(origin) || capabilityOf(mapped)) return CAPABILITIES[capabilityOf(origin) || capabilityOf(mapped)].defaultWorkflow;
+  return mapped || origin;
 }
 
 // Speech and retargeted video settle on the measured length of the output file;
 // the other workflows keep the frozen submission facts, which AutoDL does not
 // contradict.
 export function extractUsageOnComplete(ctx, result) {
-  const probe = measuredSecondsProbe(upstreamModelOf(ctx));
+  const probe = measuredSecondsProbe(workflowOfTask(ctx, result));
   if (!probe) return null;
   // The poll that measured the file passes its state in the result; earlier
   // polls left theirs on the task.
@@ -1179,7 +1451,7 @@ export function parseTaskResult(ctx, body) {
       const entries = resultEntries(payload);
       const url = firstUrl((entries[0] || {}).url);
       const result = { status: "SUCCESS", progress: "100%", url: url, remoteUrl: url };
-      const probe = measuredSecondsProbe(upstreamModelOf(ctx));
+      const probe = measuredSecondsProbe(workflowOfTask(ctx, {}));
       const seconds = url && probe === "audio" ? audioSeconds(url) : url && probe === "video" ? videoSeconds(url) : 0;
       if (seconds > 0) {
         const stateKey = probe === "audio" ? "audio_seconds" : "video_seconds";
@@ -1208,12 +1480,13 @@ export const protocols = {
       if (!req || typeof req !== "object" || Array.isArray(req)) throw new Error("request body must be an object");
       const model = trimmed(ctx.model || req.model);
       if (!model) throw new Error("model is required");
-      const upstream = upstreamModelOf(ctx) || model;
+      const upstream = resolveWorkflow(ctx.model, ctx.upstreamModel, req);
+      const source = requestSource(upstream, req);
       return {
         kind: "submit",
         model: model,
         action: upstream === TTS_MODEL ? "text_to_speech" : WORKFLOWS[upstream].action,
-        requestBody: workflowBody(upstream, requestSource(upstream, req)),
+        requestBody: Object.assign(workflowBody(upstream, source), capabilityOf(model) ? { workflow: upstream } : {}),
       };
     },
     render: function (ctx, task) {
@@ -1236,15 +1509,17 @@ export const protocols = {
       if (!model) throw new Error("model is required");
       const prompt = responsesPrompt(req);
       if (!prompt) throw new Error("input is required");
-      const upstream = upstreamModelOf(ctx) || model;
       const source = { prompt: prompt };
       const reference = trimmed(req.image) || trimmed(req.input_reference);
       if (reference) source.input_reference = reference;
+      if (req.workflow !== undefined) source.workflow = req.workflow;
+      if (req.metadata !== undefined) source.metadata = req.metadata;
+      const upstream = resolveWorkflow(ctx.model, ctx.upstreamModel, source);
       return {
         kind: "submit",
         model: model,
         action: upstream === TTS_MODEL ? "text_to_speech" : WORKFLOWS[upstream].action,
-        requestBody: workflowBody(upstream, requestSource(upstream, source)),
+        requestBody: Object.assign(workflowBody(upstream, requestSource(upstream, source)), capabilityOf(model) ? { workflow: upstream } : {}),
       };
     },
     renderEvents: function (ctx, task, previousState) {
