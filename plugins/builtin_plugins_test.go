@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-var expectedKeys = []string{"alibaba", "comfyui", "doubao", "google", "hailuo", "jimeng", "kling", "sora", "sunoapi", "vertex-ai", "vidu", "xai"}
+var expectedKeys = []string{"alibaba", "comfyui", "doubao", "google", "hailuo", "jimeng", "kling", "meaicc", "sora", "sunoapi", "vertex-ai", "vidu", "xai"}
 
 func TestBuiltInVendorPluginsDeclareNativeRoutesAndLegacyChannelTypes(t *testing.T) {
 	generation := jsplugin.DefaultRegistry.Generation()
@@ -252,6 +252,18 @@ func TestBuiltInPluginsAddressNewAPIUpstreamOnNativeRoutes(t *testing.T) {
 		{
 			key:              "sora",
 			driver:           map[string]any{"action": "text_to_video", "model": "sora-2", "upstreamModel": "sora-2", "requestBody": map[string]any{"prompt": "a cat"}},
+			vendorKey:        "vendor-key",
+			vendorAuthPrefix: "Bearer vendor-key",
+			vendorSubmit:     "/v1/videos",
+			gatewaySubmit:    "/v1/videos",
+			vendorQuery:      "/v1/videos/tid",
+			gatewayQuery:     "/v1/videos/tid",
+			content:          "/v1/videos/tid/content",
+		},
+		{
+			// One grouped family model, one upstream model per resolution tier.
+			key:              "meaicc",
+			driver:           map[string]any{"action": "text_to_video", "model": "seedance-2.5", "upstreamModel": "cc-sd2.5-1080", "requestBody": map[string]any{"prompt": "a cat", "seconds": 5}},
 			vendorKey:        "vendor-key",
 			vendorAuthPrefix: "Bearer vendor-key",
 			vendorSubmit:     "/v1/videos",

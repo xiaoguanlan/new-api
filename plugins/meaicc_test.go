@@ -1,0 +1,356 @@
+package plugins_test
+
+import (
+	"testing"
+
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/pkg/jsplugin"
+	builtinplugins "github.com/QuantumNous/new-api/plugins"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func newMeaiccPlugin(t *testing.T) *jsplugin.LoadedPlugin {
+	t.Helper()
+	source, err := builtinplugins.Source("meaicc")
+	require.NoError(t, err)
+	plugin, err := jsplugin.NewRegistry().RegisterFactory(source, jsplugin.Options{Key: "meaicc"})
+	require.NoError(t, err)
+	return plugin
+}
+
+func callMeaicc(t *testing.T, plugin *jsplugin.LoadedPlugin, hook string, args ...any) map[string]any {
+	t.Helper()
+	value, err := plugin.Engine.Call(t.Context(), hook, args...)
+	require.NoError(t, err, hook)
+	encoded, err := common.Marshal(value)
+	require.NoError(t, err)
+	var decoded map[string]any
+	require.NoError(t, common.Unmarshal(encoded, &decoded))
+	return decoded
+}
+
+func callMeaiccPath(t *testing.T, plugin *jsplugin.LoadedPlugin, path []string, args ...any) (map[string]any, error) {
+	t.Helper()
+	value, err := plugin.Engine.CallPath(t.Context(), path[0], path[1:], args...)
+	if err != nil {
+		return nil, err
+	}
+	encoded, err := common.Marshal(value)
+	require.NoError(t, err)
+	var decoded map[string]any
+	require.NoError(t, common.Unmarshal(encoded, &decoded))
+	return decoded, nil
+}
+
+func meaiccSubmit(t *testing.T, plugin *jsplugin.LoadedPlugin, model string, requestBody map[string]any) map[string]any {
+	t.Helper()
+	return callMeaicc(t, plugin, "buildSubmitRequest", map[string]any{
+		"baseUrl":       "https://api.meaicc.com",
+		"apiKey":        "sk-gateway",
+		"model":         model,
+		"upstreamModel": model,
+		"action":        "text_to_video",
+		"requestBody":   requestBody,
+	})
+}
+
+func meaiccUsage(t *testing.T, plugin *jsplugin.LoadedPlugin, model string, requestBody map[string]any) map[string]any {
+	t.Helper()
+	return callMeaicc(t, plugin, "extractUsage", map[string]any{
+		"model":         model,
+		"upstreamModel": model,
+		"requestBody":   requestBody,
+	})
+}
+
+func TestMeaiccGroupedModelRewritesUpstreamByResolution(t *testing.T) {
+	plugin := newMeaiccPlugin(t)
+
+	for _, tc := range []struct {
+		resolution string
+		upstream   string
+	}{
+		{"480p", "cc-sd2.5-480"},
+		{"720p", "cc-sd2.5-720"},
+		{"1080p", "cc-sd2.5-1080"},
+		{"4k", "cc-sd2.5-4k"},
+	} {
+		t.Run(tc.resolution, func(t *testing.T) {
+			submit := meaiccSubmit(t, plugin, "seedance-2.5", map[string]any{
+				"prompt":     "a cat walking on the beach",
+				"seconds":    8,
+				"resolution": tc.resolution,
+			})
+			assert.Equal(t, "https://api.meaicc.com/v1/videos", submit["url"])
+			assert.Equal(t, "POST", submit["method"])
+			assert.Equal(t, tc.upstream, submit["rewriteModel"])
+			headers, _ := submit["headers"].(map[string]any)
+			assert.Equal(t, "Bearer sk-gateway", headers["Authorization"])
+			body, _ := submit["body"].(map[string]any)
+			assert.Equal(t, tc.upstream, body["model"])
+			_, leaked := body["resolution"]
+			assert.False(t, leaked, "resolution selects the upstream model and is not forwarded")
+			assert.Equal(t, float64(8), body["seconds"])
+
+			usage := meaiccUsage(t, plugin, "seedance-2.5", map[string]any{
+				"prompt":     "a cat walking on the beach",
+				"seconds":    8,
+				"resolution": tc.resolution,
+			})
+			assert.Equal(t, tc.resolution, usage["resolution"])
+			assert.Equal(t, float64(8), usage["seconds"])
+		})
+	}
+}
+
+func TestMeaiccResolutionFallsBackToDefaultAndSize(t *testing.T) {
+	plugin := newMeaiccPlugin(t)
+
+	defaulted := meaiccSubmit(t, plugin, "seedance-2.5", map[string]any{
+		"prompt":  "a cat",
+		"seconds": 5,
+	})
+	assert.Equal(t, "cc-sd2.5-720", defaulted["rewriteModel"])
+	usage := meaiccUsage(t, plugin, "seedance-2.5", map[string]any{"prompt": "a cat", "seconds": 5})
+	assert.Equal(t, "720p", usage["resolution"])
+
+	landscape := meaiccSubmit(t, plugin, "seedance-2.0", map[string]any{
+		"prompt": "a cat",
+		"size":   "854x480",
+	})
+	assert.Equal(t, "cc-sd2-480", landscape["rewriteModel"])
+
+	portrait4k := meaiccSubmit(t, plugin, "seedance-2.5", map[string]any{
+		"prompt": "a cat",
+		"size":   "2160x3840",
+	})
+	assert.Equal(t, "cc-sd2.5-4k", portrait4k["rewriteModel"])
+}
+
+func TestMeaiccRejectsTierTheFamilyDoesNotOffer(t *testing.T) {
+	plugin := newMeaiccPlugin(t)
+
+	_, err := callMeaiccPath(t, plugin, []string{"protocols", "openai_video", "decodeRequest"}, map[string]any{
+		"model": "seedance-2.0",
+		"body": map[string]any{"kind": "json", "value": map[string]any{
+			"model":      "seedance-2.0",
+			"prompt":     "a cat",
+			"resolution": "4k",
+		}},
+	})
+	require.NoError(t, err)
+
+	_, err = plugin.Engine.Call(t.Context(), "buildSubmitRequest", map[string]any{
+		"baseUrl":       "https://api.meaicc.com",
+		"apiKey":        "sk-gateway",
+		"model":         "seedance-2.0",
+		"upstreamModel": "seedance-2.0",
+		"action":        "text_to_video",
+		"requestBody": map[string]any{
+			"prompt":     "a cat",
+			"resolution": "4k",
+		},
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "seedance-2.0 does not offer resolution 4k")
+	assert.Contains(t, err.Error(), "480p, 720p")
+}
+
+func TestMeaiccRejectsSecondsOutsideFamilyWindow(t *testing.T) {
+	plugin := newMeaiccPlugin(t)
+
+	_, err := plugin.Engine.Call(t.Context(), "buildSubmitRequest", map[string]any{
+		"baseUrl":       "https://api.meaicc.com",
+		"apiKey":        "sk-gateway",
+		"model":         "seedance-2.0",
+		"upstreamModel": "seedance-2.0",
+		"action":        "text_to_video",
+		"requestBody": map[string]any{
+			"prompt":  "a cat",
+			"seconds": 30,
+		},
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "seconds must be between 4 and 15 for seedance-2.0")
+}
+
+func TestMeaiccRawModelsPassThroughWithNamedResolution(t *testing.T) {
+	plugin := newMeaiccPlugin(t)
+
+	submit := meaiccSubmit(t, plugin, "cc-sd2-720", map[string]any{
+		"prompt":  "a cat",
+		"seconds": 10,
+	})
+	assert.Equal(t, "cc-sd2-720", submit["rewriteModel"])
+	usage := meaiccUsage(t, plugin, "cc-sd2-720", map[string]any{"prompt": "a cat", "seconds": 10})
+	assert.Equal(t, "720p", usage["resolution"])
+
+	// Resolution that the raw name does not carry comes from the lookup table.
+	tableUsage := meaiccUsage(t, plugin, "sd-2-c8", map[string]any{"prompt": "a cat", "seconds": 10})
+	assert.Equal(t, "720p", tableUsage["resolution"])
+
+	_, err := plugin.Engine.Call(t.Context(), "buildSubmitRequest", map[string]any{
+		"baseUrl":       "https://api.meaicc.com",
+		"apiKey":        "sk-gateway",
+		"model":         "cc-sd2-720",
+		"upstreamModel": "cc-sd2-720",
+		"action":        "text_to_video",
+		"requestBody": map[string]any{
+			"prompt":     "a cat",
+			"resolution": "1080p",
+		},
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "cc-sd2-720 is fixed to 720p")
+}
+
+func TestMeaiccChannelMappingOverridesFamilyTier(t *testing.T) {
+	plugin := newMeaiccPlugin(t)
+
+	submit := callMeaicc(t, plugin, "buildSubmitRequest", map[string]any{
+		"baseUrl":       "https://api.meaicc.com",
+		"apiKey":        "sk-gateway",
+		"model":         "seedance-2.5",
+		"upstreamModel": "cc-sd2.5-1080",
+		"action":        "text_to_video",
+		"requestBody": map[string]any{
+			"prompt":  "a cat",
+			"seconds": 5,
+		},
+	})
+	assert.Equal(t, "cc-sd2.5-1080", submit["rewriteModel"])
+	usage := callMeaicc(t, plugin, "extractUsage", map[string]any{
+		"model":         "seedance-2.5",
+		"upstreamModel": "cc-sd2.5-1080",
+		"requestBody":   map[string]any{"prompt": "a cat", "seconds": 5},
+	})
+	assert.Equal(t, "1080p", usage["resolution"])
+}
+
+func TestMeaiccMultipartSubmitReplacesModelPart(t *testing.T) {
+	plugin := newMeaiccPlugin(t)
+
+	submit := callMeaicc(t, plugin, "buildSubmitRequest", map[string]any{
+		"baseUrl":       "https://api.meaicc.com",
+		"apiKey":        "sk-gateway",
+		"model":         "seedance-2.5",
+		"upstreamModel": "seedance-2.5",
+		"action":        "image_to_video",
+		"requestBody": map[string]any{
+			"prompt":     "a cat",
+			"seconds":    5,
+			"resolution": "480p",
+		},
+		"files": []any{map[string]any{"ref": "request_file:input_reference", "field": "input_reference", "filename": "first.png"}},
+	})
+	assert.Equal(t, "multipart", submit["bodyType"])
+	assert.Equal(t, "cc-sd2.5-480", submit["rewriteModel"])
+	parts, _ := submit["parts"].([]any)
+	values := map[string]any{}
+	for _, raw := range parts {
+		part, _ := raw.(map[string]any)
+		if name, ok := part["name"].(string); ok {
+			if _, hasValue := part["value"]; hasValue {
+				values[name] = part["value"]
+			}
+		}
+	}
+	assert.Equal(t, "cc-sd2.5-480", values["model"])
+	_, leaked := values["resolution"]
+	assert.False(t, leaked)
+	assert.Equal(t, float64(5), values["seconds"])
+}
+
+func TestMeaiccCompletionUsageReadsUpstreamResolution(t *testing.T) {
+	plugin := newMeaiccPlugin(t)
+
+	facts := callMeaicc(t, plugin, "extractUsageOnComplete", map[string]any{}, map[string]any{"status": "SUCCESS"}, map[string]any{
+		"model":   "cc-sd2.5-1080",
+		"seconds": 12,
+	})
+	assert.Equal(t, float64(12), facts["seconds"])
+	assert.Equal(t, "1080p", facts["resolution"])
+}
+
+func TestMeaiccTaskLifecycleHooks(t *testing.T) {
+	plugin := newMeaiccPlugin(t)
+
+	query := callMeaicc(t, plugin, "buildQueryRequest", map[string]any{
+		"baseUrl": "https://api.meaicc.com",
+		"apiKey":  "sk-gateway",
+		"taskId":  "task_1",
+	})
+	assert.Equal(t, "https://api.meaicc.com/v1/videos/task_1", query["url"])
+
+	content := callMeaicc(t, plugin, "buildContentRequest", map[string]any{
+		"baseUrl":        "https://api.meaicc.com",
+		"apiKey":         "sk-gateway",
+		"artifactKey":    "video",
+		"upstreamTaskId": "task_1",
+		"clientRequest":  map[string]any{"method": "GET"},
+	})
+	assert.Equal(t, "https://api.meaicc.com/v1/videos/task_1/content", content["url"])
+
+	result := callMeaicc(t, plugin, "parseTaskResult", map[string]any{}, map[string]any{
+		"status":   "completed",
+		"progress": 100,
+	})
+	assert.Equal(t, "SUCCESS", result["status"])
+
+	artifacts, err := plugin.Engine.Call(t.Context(), "listArtifacts", map[string]any{"status": "SUCCESS"})
+	require.NoError(t, err)
+	encoded, err := common.Marshal(artifacts)
+	require.NoError(t, err)
+	var items []map[string]any
+	require.NoError(t, common.Unmarshal(encoded, &items))
+	require.Len(t, items, 1)
+	assert.Equal(t, "video", items[0]["key"])
+}
+
+func TestMeaiccFastAnd26FamiliesGroupByResolution(t *testing.T) {
+	plugin := newMeaiccPlugin(t)
+
+	for _, tc := range []struct {
+		model      string
+		resolution string
+		upstream   string
+	}{
+		{"seedance-2.0-fast", "720p", "cc-sd2-fast-720"},
+		{"seedance-2.6", "720p", "cc-sd2.6-720"},
+		{"seedance-2.6", "1080p", "cc-sd2.6-1080"},
+		{"seedance-2.6", "4k", "cc-sd2.6-4k"},
+		{"seedance-2.6-flash", "720p", "cc-sd2.6-flash-720"},
+	} {
+		t.Run(tc.model+"/"+tc.resolution, func(t *testing.T) {
+			submit := meaiccSubmit(t, plugin, tc.model, map[string]any{
+				"prompt":     "a cat walking on the beach",
+				"seconds":    6,
+				"resolution": tc.resolution,
+			})
+			assert.Equal(t, tc.upstream, submit["rewriteModel"])
+			usage := meaiccUsage(t, plugin, tc.model, map[string]any{
+				"prompt":     "a cat walking on the beach",
+				"seconds":    6,
+				"resolution": tc.resolution,
+			})
+			assert.Equal(t, tc.resolution, usage["resolution"])
+			assert.Equal(t, float64(6), usage["seconds"])
+		})
+	}
+
+	// The fast family only ships 720p, so any other tier is a client error.
+	_, err := plugin.Engine.Call(t.Context(), "buildSubmitRequest", map[string]any{
+		"baseUrl":       "https://api.meaicc.com",
+		"apiKey":        "sk-gateway",
+		"model":         "seedance-2.0-fast",
+		"upstreamModel": "seedance-2.0-fast",
+		"action":        "text_to_video",
+		"requestBody": map[string]any{
+			"prompt":     "a cat",
+			"resolution": "1080p",
+		},
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "seedance-2.0-fast does not offer resolution 1080p")
+}

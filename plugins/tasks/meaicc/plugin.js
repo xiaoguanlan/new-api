@@ -1,0 +1,711 @@
+// Meaicc video gateway driver.
+//
+// meaicc (another New API gateway) publishes one model per output resolution,
+// e.g. cc-sd2.5-480 / cc-sd2.5-720 / cc-sd2.5-1080 / cc-sd2.5-4k, while the
+// catalogue shows one Seedance family per generation. This driver lets a client
+// call the grouped family name with a `resolution` field, rewrites the upstream
+// model for the requested tier, and reports `resolution` + `seconds` usage facts
+// so each tier is billed by its own branch of a plugin billing expression:
+//
+//   meaicc::seedance-2.5 => u("resolution") == "480p" ? tier("480p", u("seconds") * 0.18)
+//     : u("resolution") == "720p" ? tier("720p", u("seconds") * 0.22)
+//     : u("resolution") == "1080p" ? tier("1080p", u("seconds") * 0.28)
+//     : tier("4k", u("seconds") * 0.35)
+//
+// Families whose upstream model bills per request instead of per second ignore
+// the duration and charge one flat amount per task:
+//
+//   meaicc::seedance-2.0-fast => tier("720p", u("seconds") * 0 + 2.4)
+//
+// meaicc's raw model names stay callable and pass through unchanged; their
+// resolution is read from the model name so the same expressions also price them.
+
+const TIERS = ["480p", "720p", "1080p", "4k"];
+
+const TIER_LABELS = {
+  "480p": { en: "480p", zh: "480p" },
+  "720p": { en: "720p", zh: "720p" },
+  "1080p": { en: "1080p", zh: "1080p" },
+  "4k": { en: "4K", zh: "4K" },
+};
+
+const PIXEL_TIERS = { 480: "480p", 720: "720p", 1080: "1080p", 2160: "4k" };
+
+// Grouped client models: one model per family, one upstream model per tier.
+// Durations mirror meaicc's own catalogue limits for the family.
+const FAMILIES = {
+  "seedance-2.0": {
+    defaultResolution: "720p",
+    minSeconds: 4,
+    maxSeconds: 15,
+    upstreams: { "480p": "cc-sd2-480", "720p": "cc-sd2-720" },
+  },
+  "seedance-2.0-fast": {
+    defaultResolution: "720p",
+    minSeconds: 4,
+    maxSeconds: 15,
+    upstreams: { "720p": "cc-sd2-fast-720" },
+  },
+  "seedance-2.0-mini": {
+    defaultResolution: "720p",
+    minSeconds: 4,
+    maxSeconds: 15,
+    upstreams: { "480p": "cc-sd2-mini-480", "720p": "cc-sd2-mini-720" },
+  },
+  "seedance-2.5": {
+    defaultResolution: "720p",
+    minSeconds: 5,
+    maxSeconds: 30,
+    upstreams: { "480p": "cc-sd2.5-480", "720p": "cc-sd2.5-720", "1080p": "cc-sd2.5-1080", "4k": "cc-sd2.5-4k" },
+  },
+  "seedance-2.5-flash": {
+    defaultResolution: "720p",
+    minSeconds: 5,
+    maxSeconds: 30,
+    upstreams: { "480p": "cc-sd2.5-flash-480", "720p": "cc-sd2.5-flash-720" },
+  },
+  "seedance-2.6": {
+    defaultResolution: "720p",
+    minSeconds: 5,
+    maxSeconds: 30,
+    upstreams: { "720p": "cc-sd2.6-720", "1080p": "cc-sd2.6-1080", "4k": "cc-sd2.6-4k" },
+  },
+  "seedance-2.6-flash": {
+    defaultResolution: "720p",
+    minSeconds: 4,
+    maxSeconds: 30,
+    upstreams: { "720p": "cc-sd2.6-flash-720" },
+  },
+  "happywan": {
+    defaultResolution: "720p",
+    minSeconds: 4,
+    maxSeconds: 45,
+    upstreams: { "480p": "happywan-480", "720p": "happywan-720", "1080p": "happywan-1080" },
+  },
+  "kling-4.5": {
+    defaultResolution: "1080p",
+    minSeconds: 4,
+    maxSeconds: 45,
+    upstreams: { "480p": "cc-kling-4.5-480", "1080p": "cc-kling-4.5-1080" },
+  },
+  "wan-3": {
+    defaultResolution: "720p",
+    minSeconds: 5,
+    maxSeconds: 30,
+    upstreams: { "720p": "w3-c1", "1080p": "w3-p-c1" },
+  },
+};
+
+// meaicc's flat model names, kept callable as passthrough models.
+const RAW_MODELS = [
+  "cc-happywan-1080",
+  "cc-happywan-480",
+  "cc-happywan-720",
+  "cc-happywan-prime-t-1080",
+  "cc-happywan-prime-t-480",
+  "cc-happywan-prime-t-720",
+  "cc-happywan-t-1080",
+  "cc-happywan-t-480",
+  "cc-happywan-t-720",
+  "cc-kling-4.5-1080",
+  "cc-kling-4.5-480",
+  "cc-kling-4.5-t-1080",
+  "cc-muse2",
+  "cc-pixverse-v7",
+  "cc-sd2-480",
+  "cc-sd2-720",
+  "cc-sd2-fast-720",
+  "cc-sd2-fast-900",
+  "cc-sd2-mini-480",
+  "cc-sd2-mini-720",
+  "cc-sd2.5-1080",
+  "cc-sd2.5-480",
+  "cc-sd2.5-4k",
+  "cc-sd2.5-720",
+  "cc-sd2.5-flash-480",
+  "cc-sd2.5-flash-720",
+  "cc-sd2.5-flash-t-480",
+  "cc-sd2.5-flash-t-720",
+  "cc-sd2.5-t-1080",
+  "cc-sd2.5-t-480",
+  "cc-sd2.5-t-4k",
+  "cc-sd2.5-t-720",
+  "cc-sd2.6-1080",
+  "cc-sd2.6-4k",
+  "cc-sd2.6-720",
+  "cc-sd2.6-flash-720",
+  "cc-sd2.6-flash-t-720",
+  "cc-sd2.6-jm-720",
+  "cc-sd2.6-t-720",
+  "happywan-1080",
+  "happywan-480",
+  "happywan-720",
+  "sd-2-c4",
+  "sd-2-c5",
+  "sd-2-c7",
+  "sd-2-c8",
+  "sd-2.5-c2",
+  "sd-2.5-d2",
+  "sd-2.5-d3",
+  "sd-2.5-f2-480",
+  "sd-2.5-f2-720",
+  "w3-c1",
+  "w3-p-c1",
+];
+
+// Raw models whose resolution is not spelled out in the model name.
+const RAW_RESOLUTIONS = {
+  "cc-muse2": "720p",
+  "cc-pixverse-v7": "720p",
+  "cc-sd2-fast-900": "720p",
+  "sd-2-c4": "720p",
+  "sd-2-c5": "720p",
+  "sd-2-c7": "720p",
+  "sd-2-c8": "720p",
+  "sd-2.5-c2": "720p",
+  "sd-2.5-d2": "480p",
+  "sd-2.5-d3": "720p",
+  "w3-c1": "720p",
+  "w3-p-c1": "1080p",
+};
+
+const DEFAULT_SECONDS = 5;
+const MAX_SECONDS = 3600;
+
+function trimmed(value) {
+  return String(value === undefined || value === null ? "" : value).trim();
+}
+
+function isPlainObject(value) {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+function foldedModel(value) {
+  return trimmed(value).toLowerCase();
+}
+
+function tiersOf(family) {
+  const tiers = [];
+  for (const tier of TIERS) {
+    if (family.upstreams[tier]) tiers.push(tier);
+  }
+  return tiers;
+}
+
+function familyKey(model) {
+  const folded = foldedModel(model);
+  for (const name of Object.keys(FAMILIES)) {
+    if (name.toLowerCase() === folded) return name;
+  }
+  return "";
+}
+
+function defaultResolution(family) {
+  const tiers = tiersOf(family);
+  if (family.upstreams[family.defaultResolution]) return family.defaultResolution;
+  return tiers.length ? tiers[0] : "";
+}
+
+// Accepts "720p", "720", "4k", "2160p" and returns the canonical tier label.
+function normalizeResolution(value) {
+  const text = trimmed(value).toLowerCase();
+  if (!text) return "";
+  if (text === "4k") return "4k";
+  const match = /^(\d+)\s*p?$/.exec(text);
+  if (!match) return "";
+  return PIXEL_TIERS[Number(match[1])] || "";
+}
+
+// Derives the tier of an output size such as "1280x720" from its short side.
+function resolutionFromSize(size) {
+  const match = /^(\d+)\s*[xX*]\s*(\d+)$/.exec(trimmed(size));
+  if (!match) return "";
+  const shortSide = Math.min(Number(match[1]), Number(match[2]));
+  if (!Number.isFinite(shortSide) || shortSide <= 0) return "";
+  if (shortSide <= 480) return "480p";
+  if (shortSide <= 720) return "720p";
+  if (shortSide <= 1080) return "1080p";
+  return "4k";
+}
+
+function resolutionFromModelName(model) {
+  const folded = foldedModel(model);
+  if (!folded) return "";
+  if (RAW_RESOLUTIONS[folded]) return RAW_RESOLUTIONS[folded];
+  if (/(^|[-_])4k$/.test(folded)) return "4k";
+  const match = /(?:^|[-_])(480|720|1080|2160)p?$/.exec(folded);
+  if (!match) return "";
+  return PIXEL_TIERS[Number(match[1])] || "";
+}
+
+// The tier the client asked for, from an explicit field first and the output
+// size second. An unknown resolution is a client error, not a silent fallback.
+function requestedResolution(req) {
+  const explicit = trimmed(req && req.resolution);
+  if (explicit) {
+    const tier = normalizeResolution(explicit);
+    if (!tier) {
+      throw new Error('unsupported resolution "' + explicit + '"; use one of ' + TIERS.join(", "));
+    }
+    return tier;
+  }
+  return resolutionFromSize(req && req.size);
+}
+
+// Resolves the model meaicc must receive and the tier the host must bill.
+// Grouped families pick the tier's upstream model; a channel model_mapping that
+// points at a raw meaicc name wins; raw names pass through unchanged.
+function resolveTarget(ctx, req) {
+  const origin = trimmed(ctx.model);
+  const mapped = trimmed(ctx.upstreamModel) || origin;
+  const requested = requestedResolution(req || {});
+  const grouped = familyKey(origin) || familyKey(mapped);
+  if (grouped) {
+    const family = FAMILIES[grouped];
+    if (mapped !== origin && mapped !== grouped && !familyKey(mapped)) {
+      const tier = resolutionFromModelName(mapped) || requested || defaultResolution(family);
+      return { upstream: mapped, resolution: tier, group: grouped };
+    }
+    const tier = requested || defaultResolution(family);
+    const upstream = family.upstreams[tier];
+    if (!upstream) {
+      throw new Error(
+        "model " + grouped + " does not offer resolution " + tier + "; use one of " + tiersOf(family).join(", "),
+      );
+    }
+    return { upstream: upstream, resolution: tier, group: grouped };
+  }
+  const fixed = resolutionFromModelName(mapped) || resolutionFromModelName(origin);
+  if (requested && fixed && requested !== fixed) {
+    throw new Error("model " + origin + " is fixed to " + fixed + " and does not accept resolution " + requested);
+  }
+  return { upstream: mapped, resolution: fixed || requested || "", group: "" };
+}
+
+function requestedSeconds(req) {
+  const raw = req && req.seconds !== undefined && req.seconds !== null ? req.seconds : req && req.duration;
+  if (raw === undefined || raw === null || trimmed(raw) === "") return DEFAULT_SECONDS;
+  const seconds = Number(raw);
+  if (!Number.isFinite(seconds) || seconds <= 0 || seconds > MAX_SECONDS) {
+    throw new Error("seconds must be between 1 and " + MAX_SECONDS);
+  }
+  return seconds;
+}
+
+function usageSchemaFor(tiers) {
+  const labels = {};
+  for (const tier of tiers) labels[tier] = TIER_LABELS[tier] || { en: tier, zh: tier };
+  return {
+    seconds: {
+      type: "number",
+      unit: "second",
+      description: { en: "Generated video length", zh: "生成视频时长" },
+    },
+    resolution: {
+      enum: tiers,
+      enumLabels: labels,
+      description: { en: "Output video resolution", zh: "输出视频分辨率" },
+    },
+  };
+}
+
+const GROUPED_MODELS = Object.keys(FAMILIES);
+
+const MODELS = GROUPED_MODELS.concat(RAW_MODELS);
+
+const REQUEST_SCHEMA = {};
+for (const model of GROUPED_MODELS) {
+  const family = FAMILIES[model];
+  REQUEST_SCHEMA[model] = [
+    {
+      name: "prompt",
+      type: "string",
+      required: true,
+      description: { en: "Video prompt", zh: "视频提示词" },
+    },
+    {
+      name: "resolution",
+      type: "enum",
+      enum: tiersOf(family),
+      default: defaultResolution(family),
+      description: { en: "Output video resolution", zh: "输出视频分辨率" },
+    },
+    {
+      name: "seconds",
+      type: "integer",
+      min: family.minSeconds,
+      max: family.maxSeconds,
+      default: DEFAULT_SECONDS,
+      description: { en: "Video length in seconds", zh: "视频时长（秒）" },
+    },
+    {
+      name: "input_reference",
+      type: "string",
+      description: { en: "First frame image URL", zh: "首帧图片地址" },
+    },
+  ];
+}
+
+const USAGE_PROFILES = [];
+for (const model of GROUPED_MODELS) {
+  const family = FAMILIES[model];
+  const tiers = tiersOf(family);
+  const examples = [];
+  for (const tier of tiers) {
+    examples.push({ label: tier + " · " + DEFAULT_SECONDS + "s", facts: { seconds: DEFAULT_SECONDS, resolution: tier } });
+  }
+  USAGE_PROFILES.push({ models: [model], schema: usageSchemaFor(tiers), examples: examples });
+}
+
+export const meta = {
+  apiVersion: 1,
+  key: "meaicc",
+  name: "Meaicc",
+  description: {
+    en: "Meaicc video gateway: one model per family with per-resolution tiers",
+    zh: "Meaicc 视频网关：同系列模型按分辨率归集调用",
+  },
+  version: "1.1.0",
+  author: { name: "Meaicc" },
+  models: MODELS,
+  fetchMode: "per_task",
+  baseUrl: "https://api.meaicc.com",
+  // A New API gateway serves /v1/videos as a host protocol, so no URL changes.
+  upstreams: ["new_api"],
+  usageSchema: usageSchemaFor(TIERS),
+  usageExamples: [
+    { label: "Seedance 2.5 · 720p · 5s", facts: { seconds: 5, resolution: "720p" } },
+    { label: "Seedance 2.0 · 480p · 10s", facts: { seconds: 10, resolution: "480p" } },
+  ],
+  usageProfiles: USAGE_PROFILES,
+  requestSchema: REQUEST_SCHEMA,
+  noConstantCharge: true,
+  protocols: [{ name: "openai_responses", supports: ["stream", "sync", "background"] }, "openai_video"],
+};
+
+function responsesInput(req) {
+  const texts = [];
+  const images = [];
+  const input = req.input;
+  if (typeof input === "string") {
+    texts.push(input);
+  } else if (Array.isArray(input)) {
+    for (const item of input) {
+      if (typeof item === "string") {
+        texts.push(item);
+        continue;
+      }
+      if (!isPlainObject(item)) continue;
+      const content = item.content === undefined ? [item] : Array.isArray(item.content) ? item.content : [item.content];
+      for (const part of content) {
+        if (typeof part === "string") {
+          texts.push(part);
+          continue;
+        }
+        if (!isPlainObject(part)) continue;
+        if (["input_text", "text"].indexOf(part.type) >= 0 && typeof part.text === "string") texts.push(part.text);
+        if (["input_image", "image_url"].indexOf(part.type) >= 0) {
+          let image = part.image_url;
+          if (isPlainObject(image)) image = image.url;
+          if (trimmed(image)) images.push(trimmed(image));
+        }
+      }
+    }
+  }
+  return {
+    prompt: texts
+      .filter(function (text) {
+        return trimmed(text) !== "";
+      })
+      .join("\n"),
+    images: images,
+  };
+}
+
+function responsesVideoText(ctx) {
+  const artifact = ctx && ctx.artifacts && ctx.artifacts.video;
+  const url = trimmed(artifact && artifact.url);
+  if (!url) throw new Error("video artifact is unavailable");
+  const escaped = url.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return '<video controls src="' + escaped + '"></video>';
+}
+
+export function buildSubmitRequest(ctx) {
+  const req = ctx.requestBody || {};
+  if (!trimmed(req.prompt)) throw new Error("field prompt is required");
+  const target = resolveTarget(ctx, req);
+  const seconds = requestedSeconds(req);
+  const family = target.group ? FAMILIES[target.group] : null;
+  if (family && (seconds < family.minSeconds || seconds > family.maxSeconds)) {
+    throw new Error(
+      "seconds must be between " + family.minSeconds + " and " + family.maxSeconds + " for " + target.group,
+    );
+  }
+  const values = {};
+  for (const key of Object.keys(req)) {
+    // resolution only selects the upstream model; meaicc never sees it.
+    if (key === "resolution") continue;
+    values[key] = req[key];
+  }
+  values.model = target.upstream;
+  if (values.seconds === undefined && values.duration === undefined) values.seconds = seconds;
+  const headers = { Authorization: "Bearer " + ctx.apiKey };
+  if ((ctx.files || []).length) {
+    const parts = [];
+    for (const key of Object.keys(values)) {
+      const value = values[key];
+      if (value !== undefined && value !== null && typeof value !== "object") parts.push({ name: key, value: value });
+    }
+    if (isPlainObject(values.metadata)) {
+      parts.push({ name: "metadata", value: JSON.stringify(values.metadata) });
+    }
+    for (const file of ctx.files) {
+      parts.push({ name: file.field, fileRef: file.ref, filename: file.filename });
+    }
+    return {
+      url: ctx.baseUrl + "/v1/videos",
+      method: "POST",
+      headers: headers,
+      bodyType: "multipart",
+      parts: parts,
+      rewriteModel: target.upstream,
+      action: ctx.action,
+    };
+  }
+  headers["Content-Type"] = "application/json";
+  return {
+    url: ctx.baseUrl + "/v1/videos",
+    method: "POST",
+    headers: headers,
+    body: values,
+    rewriteModel: target.upstream,
+    action: ctx.action,
+  };
+}
+
+export function parseSubmitResponse(ctx, resp) {
+  const body = resp.body || {};
+  const taskId = body.id || body.task_id;
+  if (!taskId) throw new Error("task_id is empty");
+  return { taskId: taskId, taskData: body };
+}
+
+export function extractUsage(ctx) {
+  const req = ctx.requestBody || {};
+  const target = resolveTarget(ctx, req);
+  const facts = { seconds: Math.min(requestedSeconds(req), MAX_SECONDS) };
+  if (target.resolution) facts.resolution = target.resolution;
+  return facts;
+}
+
+export function extractUsageOnComplete(task, taskResult, body) {
+  const source = isPlainObject(body) ? body : {};
+  const facts = {};
+  const rawSeconds = source.seconds !== undefined && source.seconds !== null ? source.seconds : source.duration;
+  const seconds = Number(rawSeconds);
+  if (Number.isFinite(seconds) && seconds > 0) facts.seconds = Math.min(seconds, MAX_SECONDS);
+  const resolution =
+    resolutionFromModelName(source.model) ||
+    normalizeResolution(source.resolution) ||
+    resolutionFromSize(source.size);
+  if (resolution) facts.resolution = resolution;
+  return facts;
+}
+
+export function buildQueryRequest(ctx) {
+  return {
+    url: ctx.baseUrl + "/v1/videos/" + ctx.taskId,
+    method: "GET",
+    headers: { Authorization: "Bearer " + ctx.apiKey },
+  };
+}
+
+export function parseTaskResult(ctx, body) {
+  const source = isPlainObject(body) ? body : {};
+  const statuses = {
+    queued: "QUEUED",
+    pending: "QUEUED",
+    processing: "IN_PROGRESS",
+    in_progress: "IN_PROGRESS",
+    completed: "SUCCESS",
+    succeeded: "SUCCESS",
+    failed: "FAILURE",
+    cancelled: "FAILURE",
+  };
+  const mapped = statuses[trimmed(source.status).toLowerCase()];
+  const result = { status: mapped || "UNKNOWN" };
+  if (!mapped) result.reason = "unrecognized status: " + trimmed(source.status);
+  if (source.progress > 0 && source.progress < 100) result.progress = source.progress + "%";
+  if (result.status === "FAILURE") {
+    result.reason = source.error && source.error.message ? source.error.message : "task failed";
+  }
+  return result;
+}
+
+export function listArtifacts(task) {
+  return task.status === "SUCCESS" ? [{ key: "video", type: "video" }] : [];
+}
+
+export function buildContentRequest(ctx) {
+  if (ctx.artifactKey !== "video") throw new Error("artifact_not_found");
+  return {
+    url: ctx.baseUrl + "/v1/videos/" + encodeURIComponent(ctx.upstreamTaskId) + "/content",
+    method: ctx.clientRequest.method,
+    headers: { Authorization: "Bearer " + ctx.apiKey },
+  };
+}
+
+export const protocols = {
+  openai_responses: {
+    decodeRequest: function (ctx) {
+      if (!ctx.body || ctx.body.kind !== "json") throw new Error("JSON body required");
+      const req = ctx.body.value;
+      if (!isPlainObject(req)) throw new Error("request body must be an object");
+      const model = trimmed(req.model);
+      if (!model) throw new Error("model is required");
+      if (req.input !== undefined && typeof req.input !== "string" && !Array.isArray(req.input))
+        throw new Error("input must be a string or array");
+      if (req.images !== undefined && !Array.isArray(req.images)) throw new Error("images must be an array");
+      if (req.metadata !== undefined && !isPlainObject(req.metadata)) throw new Error("metadata must be an object");
+      const input = responsesInput(req);
+      const prompt = input.prompt || trimmed(req.prompt);
+      if (!prompt) throw new Error("input is required");
+      const images = [];
+      for (const image of [req.image, req.input_reference].concat(req.images || [], input.images)) {
+        if (trimmed(image) && images.indexOf(trimmed(image)) < 0) images.push(trimmed(image));
+      }
+      const requestBody = { model: model, prompt: prompt };
+      if (images.length) requestBody.input_reference = images[0];
+      if (Object.prototype.hasOwnProperty.call(req, "seconds")) requestBody.seconds = req.seconds;
+      else if (Object.prototype.hasOwnProperty.call(req, "duration")) requestBody.seconds = req.duration;
+      if (Object.prototype.hasOwnProperty.call(req, "resolution")) requestBody.resolution = req.resolution;
+      if (Object.prototype.hasOwnProperty.call(req, "size")) requestBody.size = req.size;
+      if (Object.prototype.hasOwnProperty.call(req, "metadata")) requestBody.metadata = req.metadata;
+      return {
+        kind: "submit",
+        model: model,
+        action: images.length ? "image_to_video" : "text_to_video",
+        requestBody: requestBody,
+      };
+    },
+    renderEvents: function (ctx, task, previousState) {
+      const status = String(task.status || "UNKNOWN").toUpperCase();
+      const value = Number(String(task.progress || "").replace("%", ""));
+      const progress = Number.isFinite(value) && value >= 0 && value <= 100 ? value : null;
+      const state = { status: status, progress: progress };
+      if (status === "SUCCESS") {
+        const text = responsesVideoText(ctx);
+        const events = previousState && previousState.status === status ? [] : [{ type: "output", data: text }];
+        return { events: events, state: state, done: true };
+      }
+      if (status === "FAILURE")
+        return { events: [{ type: "error", code: "task_failed", message: task.fail_reason || "task failed" }], state: state, done: true };
+      if (previousState && previousState.status === status && previousState.progress === progress)
+        return { events: [], state: state, done: false };
+      const event = { type: "progress", message: status.toLowerCase() };
+      if (progress !== null) event.progress = progress;
+      return { events: [event], state: state, done: false };
+    },
+    renderFinal: function (ctx, _task) {
+      return {
+        output: [
+          {
+            type: "message",
+            status: "completed",
+            role: "assistant",
+            content: [{ type: "output_text", text: responsesVideoText(ctx), annotations: [], logprobs: [] }],
+          },
+        ],
+        metadata: { vendor: "meaicc" },
+      };
+    },
+  },
+};
+
+const legacyRenderers = {
+  openai_video: function (task) {
+    const statuses = {
+      NOT_START: "queued",
+      SUBMITTED: "queued",
+      QUEUED: "queued",
+      IN_PROGRESS: "in_progress",
+      SUCCESS: "completed",
+      FAILURE: "failed",
+    };
+    const output = {
+      id: task.task_id,
+      object: "video",
+      model: (task.properties || {}).origin_model_name || "",
+      status: statuses[task.status] || "unknown",
+      progress: Number(String(task.progress || "0").replace("%", "")),
+      created_at: Number(task.created_at || 0),
+    };
+    const completedAt = Number(task.finished_at || task.updated_at || 0);
+    if (completedAt > 0) output.completed_at = completedAt;
+    if (task.status === "FAILURE") {
+      output.error = { code: "video_generation_failed", message: "The video generation task failed." };
+    }
+    return output;
+  },
+};
+
+protocols.openai_video = {
+  decodeRequest: function (ctx) {
+    if (!ctx.body || (ctx.body.kind !== "json" && ctx.body.kind !== "multipart"))
+      throw new Error("JSON or multipart body required");
+    if (ctx.body.kind === "json") {
+      if (!isPlainObject(ctx.body.value)) throw new Error("JSON object required");
+      const req = ctx.body.value;
+      const seconds = req.seconds === undefined ? req.duration : req.seconds;
+      if (seconds !== undefined && (!Number.isFinite(Number(seconds)) || Number(seconds) <= 0 || Number(seconds) > MAX_SECONDS))
+        throw new Error("seconds must be between 1 and " + MAX_SECONDS);
+      return {
+        kind: "submit",
+        model: ctx.model,
+        action: req.input_reference || req.image ? "image_to_video" : "text_to_video",
+        requestBody: Object.assign({}, req, { model: ctx.model }),
+      };
+    }
+    const first = function (name) {
+      const values = (ctx.body.fields || {})[name] || [];
+      if (values.length > 1) throw new Error(name + " must be provided once");
+      return values[0];
+    };
+    const req = {};
+    const fields = ctx.body.fields || {};
+    for (const name of Object.keys(fields)) {
+      req[name] = first(name);
+    }
+    let hasInputReferenceFile = false;
+    for (const file of ctx.body.files || []) {
+      if (file.field !== "input_reference") throw new Error("unexpected file field: " + file.field);
+      if (hasInputReferenceFile) throw new Error("input_reference must be provided once");
+      hasInputReferenceFile = true;
+    }
+    if (req.metadata !== undefined) {
+      let parsed;
+      try {
+        parsed = JSON.parse(req.metadata);
+      } catch (e) {
+        throw new Error("metadata must be a JSON object string");
+      }
+      if (!isPlainObject(parsed)) throw new Error("metadata must be a JSON object string");
+      req.metadata = parsed;
+    }
+    if (req.seconds !== undefined) req.seconds = Number(req.seconds);
+    else if (req.duration !== undefined) req.seconds = Number(req.duration);
+    const seconds = req.seconds === undefined ? req.duration : req.seconds;
+    if (seconds !== undefined && (!Number.isFinite(Number(seconds)) || Number(seconds) <= 0 || Number(seconds) > MAX_SECONDS))
+      throw new Error("seconds must be between 1 and " + MAX_SECONDS);
+    return {
+      kind: "submit",
+      model: ctx.model,
+      action: hasInputReferenceFile || req.input_reference || req.image ? "image_to_video" : "text_to_video",
+      requestBody: Object.assign({}, req, { model: ctx.model }),
+    };
+  },
+  render: function (ctx, task) {
+    if (task.data && isPlainObject(task.data)) return task.data;
+    return legacyRenderers.openai_video(task);
+  },
+};
