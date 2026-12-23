@@ -30,29 +30,6 @@ const WORKFLOWS = {
     defaultResolution: "768p竖",
     resolutions: ["480p竖", "768p竖", "480p横", "768p横", "480p(1:1)", "768p(1:1)"],
   },
-  minimax_h3_z0901: {
-    action: "text_to_video",
-    maxDuration: 15,
-    required: ["prompt"],
-    defaultResolution: "768p竖(768*1344)",
-    resolutions: [
-      "480p竖(480*864)",
-      "480p横(864*480)",
-      "768p竖(768*1344)",
-      "768p横(1344*768)",
-      "1088p竖(1088*1920)",
-      "1088p横(1920*1088)",
-      "1440p竖(1440*2560)",
-      "1440p横(2560*1440)",
-    ],
-  },
-  minimax_h3_b99_001: {
-    action: "text_to_video",
-    maxDuration: 15,
-    required: ["prompt"],
-    defaultResolution: "736p竖",
-    resolutions: ["736p竖", "736p横", "736p(1:1)"],
-  },
   minimax_h3_lightx2v: {
     action: "first_tail_to_video",
     maxDuration: 15,
@@ -61,149 +38,46 @@ const WORKFLOWS = {
     defaultResolution: "768p竖",
     resolutions: ["480p竖", "768p竖", "480p横", "768p横", "480p(1:1)", "768p(1:1)"],
   },
-  minimax_h3_b99_002: {
-    action: "first_tail_to_video",
-    maxDuration: 15,
-    required: ["prompt", "first_frame", "last_frame"],
-    frames: true,
-    defaultResolution: "736p竖",
-    resolutions: ["736p竖", "736p横", "736p(1:1)"],
-  },
-  minimax_h3_b99_003_12s: {
+  minimax_h3_adl_int8: {
     action: "reference_to_video",
     maxDuration: 15,
     required: ["prompt", "ref_image_0"],
     images: 9,
-    defaultResolution: "736p竖",
-    resolutions: ["736p竖", "736p横", "736p(1:1)"],
+    audios: 3,
+    // The adl_int8 family accepts seed 0, unlike the zealman workflows.
+    seedMin: 0,
+    defaultResolution: "768p竖",
+    resolutions: ["768p竖", "768p横"],
   },
-  minimax_h3_801: {
+  minimax_h3_adl_int8_1080p: {
+    action: "reference_to_video",
+    maxDuration: 15,
+    required: ["prompt", "ref_image_0"],
+    images: 7,
+    audios: 3,
+    seedMin: 0,
+    defaultResolution: "1080p竖",
+    resolutions: ["1080p竖", "1080p横"],
+  },
+  minimax_h3_adl_int8_2k: {
+    action: "reference_to_video",
+    maxDuration: 15,
+    required: ["prompt", "ref_image_0"],
+    images: 7,
+    audios: 3,
+    seedMin: 0,
+    defaultResolution: "1440p竖",
+    resolutions: ["1440p竖", "1440p横"],
+  },
+  minimax_h3_adl_int8_action: {
     action: "reference_to_video",
     maxDuration: 15,
     required: ["prompt", "ref_image_0"],
     images: 9,
-    extra: ["mode"],
-    defaultResolution: "768p竖(768*1376)",
-    resolutions: [
-      "480p竖(480*864)",
-      "768p竖(768*1376)",
-      "1088p竖(1088*1920)",
-      "1440p竖(1440*2560)",
-      "480p横(864*480)",
-      "768p横(1376*768)",
-      "1088p横(1920*1088)",
-      "1440p横(2560*1440)",
-    ],
-  },
-  minimax_h3_802: {
-    action: "reference_to_video",
-    maxDuration: 15,
-    required: ["prompt"],
-    images: 9,
-    extra: ["mode"],
-    defaultResolution: "768p竖(768*1376)",
-    resolutions: [
-      "480p竖(480*864)",
-      "768p竖(768*1376)",
-      "1088p竖(1088*1920)",
-      "1440p竖(1440*2560)",
-      "480p横(864*480)",
-      "768p横(1376*768)",
-      "1088p横(1920*1088)",
-      "1440p横(2560*1440)",
-    ],
-  },
-  minimax_h3_803: {
-    action: "reference_to_video",
-    maxDuration: 15,
-    required: ["prompt"],
-    images: 9,
     audios: 3,
-    extra: ["mode"],
-    defaultResolution: "768p竖(768*1376)",
-    resolutions: [
-      "480p竖(480*864)",
-      "768p竖(768*1376)",
-      "1088p竖(1088*1920)",
-      "1440p竖(1440*2560)",
-      "480p横(864*480)",
-      "768p横(1376*768)",
-      "1088p横(1920*1088)",
-      "1440p横(2560*1440)",
-    ],
-  },
-  minimax_h3_804: {
-    action: "reference_to_video",
-    maxDuration: 15,
-    required: ["prompt"],
-    images: 9,
-    seedMax: 100000000000000000,
-    extra: ["style_preset"],
-    defaultResolution: "768p竖(768*1376)",
-    resolutions: [
-      "480p竖(480*864)",
-      "768p竖(768*1376)",
-      "1088p竖(1088*1920)",
-      "1440p竖(1440*2560)",
-      "480p横(864*480)",
-      "768p横(1376*768)",
-      "1088p横(1920*1088)",
-      "1440p横(2560*1440)",
-    ],
-  },
-  minimax_h3_805: {
-    action: "reference_to_video",
-    maxDuration: 15,
-    required: ["prompt"],
-    images: 9,
-    audios: 3,
-    extra: ["style_preset"],
-    defaultResolution: "768p竖(768*1376)",
-    resolutions: [
-      "480p竖(480*864)",
-      "768p竖(768*1376)",
-      "1088p竖(1088*1920)",
-      "1440p竖(1440*2560)",
-      "480p横(864*480)",
-      "768p横(1376*768)",
-      "1088p横(1920*1088)",
-      "1440p横(2560*1440)",
-    ],
-  },
-  minimax_h3_z0902: {
-    action: "reference_to_video",
-    maxDuration: 15,
-    required: ["prompt", "ref_image_0"],
-    images: 6,
-    defaultResolution: "768p竖(768*1376)",
-    resolutions: [
-      "480p竖(480*864)",
-      "480p横(864*480)",
-      "768p竖(768*1376)",
-      "768p横(1376*768)",
-      "1088p竖(1088*1920)",
-      "1088p横(1920*1088)",
-      "1440p竖(1440*2560)",
-      "1440p横(2560*1440)",
-    ],
-  },
-  minimax_h3_z0903: {
-    action: "reference_to_video",
-    maxDuration: 15,
-    required: ["prompt", "ref_image_0", "ref_audio_0"],
-    images: 6,
-    audios: 3,
-    defaultResolution: "768p竖(768*1376)",
-    resolutions: [
-      "480p竖(480*864)",
-      "480p横(864*480)",
-      "768p竖(768*1376)",
-      "768p横(1376*768)",
-      "1088p竖(1088*1920)",
-      "1088p横(1920*1088)",
-      "1440p竖(1440*2560)",
-      "1440p横(2560*1440)",
-    ],
+    seedMin: 0,
+    defaultResolution: "768p竖",
+    resolutions: ["480p竖", "480p横", "480p(1:1)", "768p竖", "768p横", "768p(1:1)"],
   },
   minimax_h3_lightx2v_v5: {
     action: "reference_to_video",
@@ -303,6 +177,35 @@ const WORKFLOWS = {
     defaultResolution: "768p竖",
     resolutions: ["480p横", "480p竖", "768p横", "768p竖", "960p横", "960p竖"],
   },
+  minimax_h3_zm_titi: {
+    action: "image_to_video",
+    maxDuration: 25,
+    minDuration: 5,
+    defaultDuration: 10,
+    // input_rules marks prompt optional (the graph auto-detects the subject);
+    // it only reaches the body when the client sends it.
+    required: ["ref_image", "ref_video"],
+    noSeed: true,
+    imageInput: "ref_image",
+    videoInput: "ref_video",
+    defaultResolution: "768p竖",
+    resolutions: ["768p竖", "768p横"],
+  },
+  minimax_h3_zm_titim: {
+    action: "image_to_video",
+    maxDuration: 25,
+    minDuration: 5,
+    defaultDuration: 10,
+    // input_rules marks prompt optional (auto-detected subjects); it only
+    // reaches the body when the client sends it.
+    required: ["ref_image_0", "ref_video"],
+    images: 9,
+    videoInput: "ref_video",
+    noSeed: true,
+    extra: ["video_subject_to_replace"],
+    defaultResolution: "768p竖",
+    resolutions: ["768p竖", "768p横"],
+  },
   // Motion retargeting has no duration input: AutoDL renders one output second
   // per input second, so the clip length is measured from the finished video.
   "wan2.2animate-v4-motion_retargeting": {
@@ -323,10 +226,10 @@ const VIDEO_MODELS = Object.keys(WORKFLOWS);
 
 // Resolution tiers across the video catalog. Each workflow reports one of the
 // tiers it supports, and AutoDL prices per tier.
-const VIDEO_TIERS = ["480p", "736p", "768p", "960p", "1080p", "1088p", "1440p"];
+const VIDEO_TIERS = ["480p", "768p", "960p", "1080p", "1440p"];
 
 // Sizes are matched to the supported tier by short side.
-const TIER_THRESHOLDS = [480, 736, 768, 960, 1080, 1088, 1440];
+const TIER_THRESHOLDS = [480, 768, 960, 1080, 1440];
 
 const TTS_PARAMS = [
   "emo_control_method",
@@ -343,11 +246,10 @@ const TTS_PARAMS = [
 ];
 const TTS_DEFAULT_CONTROL = "与音色参考音频相同";
 
-// AutoDL rejects durations outside this range for every video workflow.
+// AutoDL rejects durations outside this range for every video workflow. The
+// zoom retargeting pair is the one family with a higher floor (5s, default 10s).
 const MIN_DURATION = 1;
 const DEFAULT_DURATION = 5;
-// Every workflow caps the seed at 999999999999999 except minimax_h3_804,
-// which declares the wider cap in its workflow entry.
 const SEED_MAX = 999999999999999;
 
 // Speech synthesis is billed by generated audio second. AutoDL reports no
@@ -390,6 +292,7 @@ const REQUEST_DESCRIPTIONS = {
   ref_audio: { en: "Reference audio URL", zh: "参考音频 URL" },
   mode: { en: "Generation mode", zh: "生成模式" },
   style_preset: { en: "Style preset", zh: "风格预设" },
+  video_subject_to_replace: { en: "Subject to replace in the video", zh: "视频中要替换的主体" },
   prompt_text: { en: "Text to synthesize", zh: "待合成文本" },
   prompt_simple: { en: "Voice reference audio URL", zh: "音色参考音频 URL" },
   emo_control_method: { en: "Emotion control method", zh: "情感控制方式" },
@@ -421,9 +324,9 @@ function buildRequestParameters(spec) {
     parameters.push({
       name: durationField,
       type: "integer",
-      min: MIN_DURATION,
+      min: spec.minDuration === undefined ? MIN_DURATION : spec.minDuration,
       max: spec.maxDuration,
-      default: DEFAULT_DURATION,
+      default: spec.defaultDuration === undefined ? DEFAULT_DURATION : spec.defaultDuration,
       description: REQUEST_DESCRIPTIONS[durationField] || REQUEST_DESCRIPTIONS.duration,
     });
   }
@@ -561,7 +464,7 @@ export const meta = {
     en: "AutoDL ComfyUI workflow inference (video generation and speech synthesis)",
     zh: "AutoDL ComfyUI 工作流推理（视频生成与语音合成）",
   },
-  version: "1.3.3",
+  version: "1.4.0",
   author: { name: "AutoDL" },
   models: VIDEO_MODELS.concat([TTS_MODEL]),
   fetchMode: "per_task",
@@ -581,11 +484,9 @@ export const meta = {
       enum: VIDEO_TIERS,
       enumLabels: {
         "480p": { en: "480p", zh: "480p" },
-        "736p": { en: "736p", zh: "736p" },
         "768p": { en: "768p", zh: "768p" },
         "960p": { en: "960p", zh: "960p" },
         "1080p": { en: "1080p", zh: "1080p" },
-        "1088p": { en: "1088p", zh: "1088p" },
         "1440p": { en: "1440p", zh: "1440p" },
       },
       description: { en: "Output video resolution", zh: "输出视频分辨率" },
@@ -698,9 +599,9 @@ function tierNumber(tier) {
 }
 
 // Picks the label the workflow supports for a requested tier and orientation.
-// A workflow may not offer the exact tier (736p vs 768p, 1080p vs 1088p), so
-// the nearest supported tier of the same orientation is used; the billing
-// facts report that tier, never the one the client asked for.
+// A workflow may not offer the exact tier, so the nearest supported tier of
+// the same orientation is used; the billing facts report that tier, never the
+// one the client asked for.
 function supportedResolution(spec, tier, orientation) {
   const labels = spec.resolutions;
   const exact = labels.find(function (label) {
@@ -752,11 +653,19 @@ function resolveResolution(spec, source) {
   return "";
 }
 
+function durationRange(spec) {
+  return {
+    min: spec.minDuration === undefined ? MIN_DURATION : spec.minDuration,
+    default: spec.defaultDuration === undefined ? DEFAULT_DURATION : spec.defaultDuration,
+  };
+}
+
 function duration(value, spec, field) {
   const number = Number(value);
+  const { min } = durationRange(spec);
   if (!isInteger(number)) throw new Error(field + " must be a whole number of seconds");
-  if (number < MIN_DURATION || number > spec.maxDuration) {
-    throw new Error(field + " must be between " + MIN_DURATION + " and " + spec.maxDuration + " seconds");
+  if (number < min || number > spec.maxDuration) {
+    throw new Error(field + " must be between " + min + " and " + spec.maxDuration + " seconds");
   }
   return number;
 }
@@ -965,10 +874,11 @@ export function extractUsage(ctx) {
   if (!spec) throw new Error("unsupported model: " + model);
   // The retargeting workflow follows the reference video's length, so the
   // reservation is its longest sensible clip rather than a client input.
+  const { min, default: defaultDuration } = durationRange(spec);
   const raw = spec.maxDuration === undefined ? spec.reserveSeconds : source[spec.durationField || "duration"];
-  const seconds = raw === undefined || raw === null ? (spec.maxDuration === undefined ? spec.reserveSeconds : DEFAULT_DURATION) : Number(raw);
-  if (!Number.isFinite(seconds) || seconds < MIN_DURATION) {
-    throw new Error((spec.durationField || "duration") + " must be between " + MIN_DURATION + " and " + (spec.maxDuration || OUTPUT_SECONDS_CAP) + " seconds");
+  const seconds = raw === undefined || raw === null ? (spec.maxDuration === undefined ? spec.reserveSeconds : defaultDuration) : Number(raw);
+  if (!Number.isFinite(seconds) || seconds < min) {
+    throw new Error((spec.durationField || "duration") + " must be between " + min + " and " + (spec.maxDuration || OUTPUT_SECONDS_CAP) + " seconds");
   }
   const facts = {
     seconds: Math.min(seconds, OUTPUT_SECONDS_CAP),

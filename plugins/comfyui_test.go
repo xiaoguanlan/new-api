@@ -135,43 +135,43 @@ func TestComfyUIWorkflowFamilies(t *testing.T) {
 	}{
 		{
 			name:   "first and last frame",
-			model:  "minimax_h3_b99_002",
+			model:  "minimax_h3_lightx2v",
 			action: "first_tail_to_video",
 			request: map[string]any{
 				"prompt": "morph", "first_frame": firstFrame, "last_frame": lastFrame,
 				"seconds": 6, "size": "720x1280",
 			},
 			want: map[string]any{
-				"prompt": "morph", "duration": float64(6), "resolution": "736p竖",
+				"prompt": "morph", "duration": float64(6), "resolution": "768p竖",
 				"first_frame": firstFrame, "last_frame": lastFrame,
 			},
 		},
 		{
-			name:   "reference images, audio and mode",
-			model:  "minimax_h3_803",
+			name:   "reference images, audio and seed",
+			model:  "minimax_h3_adl_int8",
 			action: "reference_to_video",
 			request: mergeValues(refImages(9), refAudios(3), map[string]any{
-				"prompt": "dance", "seconds": 5, "size": "1280x720", "mode": "pro",
+				"prompt": "dance", "seconds": 5, "size": "1280x720", "seed": 0,
 			}),
 			want: mergeValues(refImages(9), refAudios(3), map[string]any{
-				"prompt": "dance", "duration": float64(5), "resolution": "768p横(1376*768)", "mode": "pro",
+				"prompt": "dance", "duration": float64(5), "resolution": "768p横", "seed": float64(0),
 			}),
 		},
 		{
 			// The legacy task request keeps workflow-specific members under
 			// metadata; top-level members win when both are present.
 			name:   "legacy metadata carries workflow fields",
-			model:  "minimax_h3_803",
+			model:  "minimax_h3_adl_int8",
 			action: "reference_to_video",
 			request: mergeValues(refImages(1), refAudios(1), map[string]any{
 				"prompt": "dance", "seed": 42,
 				"metadata": map[string]any{
-					"seed": 7, "resolution": "480p横", "mode": "pro",
+					"seed": 7, "resolution": "480p横",
 					"ref_image_0": "https://cdn.example/ignored.png",
 				},
 			}),
 			want: mergeValues(refImages(1), refAudios(1), map[string]any{
-				"prompt": "dance", "resolution": "480p横(864*480)", "seed": float64(42), "mode": "pro",
+				"prompt": "dance", "resolution": "768p横", "seed": float64(42),
 			}),
 		},
 		{
@@ -242,6 +242,35 @@ func TestComfyUIWorkflowFamilies(t *testing.T) {
 			},
 		},
 		{
+			// The zoom retargeting pair reads a reference image and a guide
+			// video, defaults to 10 seconds when duration is omitted, and
+			// accepts no seed.
+			name:   "role replacement takes media and guide video",
+			model:  "minimax_h3_zm_titi",
+			action: "image_to_video",
+			request: map[string]any{
+				"ref_image": reference, "ref_video": "https://cdn.example/motion.mp4", "seed": 42,
+			},
+			want: map[string]any{
+				"ref_image": reference, "ref_video": "https://cdn.example/motion.mp4",
+				"resolution": "768p竖",
+			},
+		},
+		{
+			name:   "multi-role replacement keeps its subject selector",
+			model:  "minimax_h3_zm_titim",
+			action: "image_to_video",
+			request: mergeValues(refImages(2), map[string]any{
+				"ref_video": "https://cdn.example/motion.mp4", "seconds": 12,
+				"video_subject_to_replace": "dog, cat",
+			}),
+			want: mergeValues(refImages(2), map[string]any{
+				"ref_video": "https://cdn.example/motion.mp4",
+				"duration":  float64(12), "resolution": "768p竖",
+				"video_subject_to_replace": "dog, cat",
+			}),
+		},
+		{
 			// u22 takes up to nine images and three audios; upstream allows seed 0.
 			name:   "u22 reference images and audio",
 			model:  "minimax_h3_zm_u22",
@@ -291,11 +320,16 @@ func TestComfyUIDurationBoundsFollowWorkflow(t *testing.T) {
 	}{
 		{"minimax_h3_image_audio_to_video_v2", "seconds", 10, false},
 		{"minimax_h3_image_audio_to_video_v2", "seconds", 11, true},
-		{"minimax_h3_b99_003_12s", "seconds", 15, false},
-		{"minimax_h3_b99_003_12s", "seconds", 16, true},
-		{"minimax_h3_805", "seconds", 16, true},
+		{"minimax_h3_lightx2v_v5", "seconds", 10, false},
+		{"minimax_h3_lightx2v_v5", "seconds", 11, true},
+		{"minimax_h3_adl_int8", "seconds", 15, false},
+		{"minimax_h3_adl_int8", "seconds", 16, true},
 		{"minimax_h3_zm_u22", "seconds", 15, false},
 		{"minimax_h3_zm_u22", "seconds", 16, true},
+		{"minimax_h3_zm_titi", "seconds", 5, false},
+		{"minimax_h3_zm_titi", "seconds", 4, true},
+		{"minimax_h3_zm_titi", "seconds", 25, false},
+		{"minimax_h3_zm_titi", "seconds", 26, true},
 		{"minimax_h3_image_audio_to_video", "audio_duration", 11, false},
 		{"minimax_h3_image_audio_to_video", "audio_duration", 16, true},
 	}
@@ -314,7 +348,8 @@ func TestComfyUIDurationBoundsFollowWorkflow(t *testing.T) {
 	}
 }
 
-// AutoDL caps seeds per workflow; minimax_h3_804 alone accepts the wider range.
+// AutoDL caps seeds per workflow; the adl_int8 family accepts 0, the zealman
+// workflows start at 1.
 func TestComfyUISeedBoundsFollowWorkflow(t *testing.T) {
 	plugin := newComfyPlugin(t)
 	cases := []struct {
@@ -322,11 +357,14 @@ func TestComfyUISeedBoundsFollowWorkflow(t *testing.T) {
 		seed    any
 		wantErr bool
 	}{
-		{"minimax_h3_801", 999999999999999, false},
-		{"minimax_h3_801", 1000000000000000, true},
-		{"minimax_h3_804", 100000000000000000, false},
+		{"minimax_h3_adl_int8", 999999999999999, false},
+		{"minimax_h3_adl_int8", 1000000000000000, true},
+		{"minimax_h3_adl_int8", 0, false},
+		{"minimax_h3_adl_int8", -1, true},
 		{"minimax_h3_zm_u22", 0, false},
 		{"minimax_h3_zm_u22", -1, true},
+		{"minimax_h3_zm_u22", 1, false},
+		{"minimax_h3_zm_u22", 1000000000000000, true},
 	}
 	for _, testCase := range cases {
 		value := map[string]any{"model": testCase.model, "prompt": "x", "seed": testCase.seed}
@@ -358,16 +396,20 @@ func TestComfyUIRequiresWorkflowInputs(t *testing.T) {
 		return err
 	}
 
-	require.Error(t, submit("minimax_h3_b99_002", map[string]any{"prompt": "x", "first_frame": reference}), "last_frame")
-	require.Error(t, submit("minimax_h3_801", map[string]any{"prompt": "x"}), "ref_image_0")
+	require.Error(t, submit("minimax_h3_lightx2v", map[string]any{"prompt": "x", "first_frame": reference}), "last_frame")
+	require.Error(t, submit("minimax_h3_adl_int8", map[string]any{"prompt": "x"}), "ref_image_0")
 	require.Error(t, submit("minimax_h3_zm_u22", map[string]any{"prompt": "x"}), "ref_image_0")
-	require.Error(t, submit("minimax_h3_z0903", map[string]any{"prompt": "x", "ref_image_0": reference}), "ref_audio_0")
 	require.Error(t, submit("minimax_h3_image_audio_to_video", map[string]any{"ref_image_0": reference}), "ref_audio_0")
 	require.Error(t, submit(comfyRetargetingModel, map[string]any{"ref_image": reference}), "ref_video")
-	// 803 only requires the prompt; its reference images are optional.
-	require.NoError(t, submit("minimax_h3_803", map[string]any{"prompt": "x"}))
+	require.Error(t, submit("minimax_h3_zm_titi", map[string]any{"ref_image": reference}), "ref_video")
+	require.Error(t, submit("minimax_h3_zm_titi", map[string]any{"ref_video": reference}), "ref_image")
+	// v2_15s only requires the prompt; its reference images are optional.
+	require.NoError(t, submit("minimax_h3_image_audio_to_video_v2_15s", map[string]any{"prompt": "x"}))
 	require.NoError(t, submit("minimax_h3_image_audio_to_video", map[string]any{
 		"ref_image_0": reference, "ref_audio_0": audio,
+	}))
+	require.NoError(t, submit("minimax_h3_zm_titi", map[string]any{
+		"ref_image": reference, "ref_video": "https://cdn.example/motion.mp4",
 	}))
 }
 
@@ -406,27 +448,30 @@ func TestComfyUISpeechValidatesInputsLocally(t *testing.T) {
 func TestComfyUIResolutionFactsUseTiers(t *testing.T) {
 	plugin := newComfyPlugin(t)
 
-	decode := comfyDecode(t, plugin, "minimax_h3_801", map[string]any{"prompt": "x", "resolution": "1080p竖"})
+	decode := comfyDecode(t, plugin, "minimax_h3_adl_int8", map[string]any{"prompt": "x", "resolution": "480p竖"})
 	body := decode["requestBody"].(map[string]any)
-	assert.Equal(t, "1088p竖(1088*1920)", body["resolution"], "the nearest supported tier is sent")
-	assert.Equal(t, map[string]any{"seconds": float64(5), "resolution": "1088p", "media_inputs": float64(0)}, comfyUsage(t, plugin, "minimax_h3_801", body))
+	assert.Equal(t, "768p竖", body["resolution"], "the nearest supported tier is sent")
+	assert.Equal(t, map[string]any{"seconds": float64(5), "resolution": "768p", "media_inputs": float64(0)}, comfyUsage(t, plugin, "minimax_h3_adl_int8", body))
 
-	defaulted := comfyDecode(t, plugin, "minimax_h3_801", map[string]any{"prompt": "x"})
+	defaulted := comfyDecode(t, plugin, "minimax_h3_adl_int8", map[string]any{"prompt": "x"})
 	defaultBody := defaulted["requestBody"].(map[string]any)
-	assert.Equal(t, "768p竖(768*1376)", defaultBody["resolution"])
-	assert.Equal(t, "768p", comfyUsage(t, plugin, "minimax_h3_801", defaultBody)["resolution"])
+	assert.Equal(t, "768p竖", defaultBody["resolution"])
+	assert.Equal(t, "768p", comfyUsage(t, plugin, "minimax_h3_adl_int8", defaultBody)["resolution"])
 
 	square := comfyDecode(t, plugin, "minimax_h3_lightx2v_v5_15s", map[string]any{"prompt": "x", "size": "768x768"})
 	assert.Equal(t, "768p(1:1)", square["requestBody"].(map[string]any)["resolution"])
 
-	sized := comfyDecode(t, plugin, "minimax_h3_b99_001", map[string]any{"prompt": "x", "size": "720x1280"})
-	assert.Equal(t, "736p竖", sized["requestBody"].(map[string]any)["resolution"])
+	sized := comfyDecode(t, plugin, "minimax_h3_lightx2v", map[string]any{
+		"prompt": "x", "first_frame": "https://cdn.example/first.png", "last_frame": "https://cdn.example/last.png",
+		"size": "720x1280",
+	})
+	assert.Equal(t, "768p竖", sized["requestBody"].(map[string]any)["resolution"])
 
 	_, err := plugin.Engine.CallPath(t.Context(), "protocols", []string{"openai_video", "decodeRequest"}, map[string]any{
-		"model":         "minimax_h3_801",
-		"upstreamModel": "minimax_h3_801",
+		"model":         "minimax_h3_adl_int8",
+		"upstreamModel": "minimax_h3_adl_int8",
 		"body": map[string]any{"kind": "json", "value": map[string]any{
-			"model": "minimax_h3_801", "prompt": "x", "resolution": "banana",
+			"model": "minimax_h3_adl_int8", "prompt": "x", "resolution": "banana",
 		}},
 	})
 	require.Error(t, err, "an unknown resolution is rejected")
@@ -529,9 +574,9 @@ func TestComfyUIUsageFacts(t *testing.T) {
 	// Every image, audio, and video the client supplies costs one media input,
 	// including the first one.
 	withMedia := mergeValues(refImages(2), refAudios(1), map[string]any{
-		"prompt": "dance", "duration": 5, "resolution": "768p横(1376*768)",
+		"prompt": "dance", "duration": 5, "resolution": "768p横",
 	})
-	released := comfyUsage(t, plugin, "minimax_h3_803", withMedia)
+	released := comfyUsage(t, plugin, "minimax_h3_adl_int8", withMedia)
 	assert.Equal(t, map[string]any{"seconds": float64(5), "resolution": "768p", "media_inputs": float64(3)}, released)
 
 	// u22 accepts up to nine reference images and three reference audios.
@@ -549,10 +594,17 @@ func TestComfyUIUsageFacts(t *testing.T) {
 	assert.Equal(t, float64(1), mappedFacts["media_inputs"])
 
 	// Empty optional media inputs are not sent upstream and are not charged.
-	empty := comfyUsage(t, plugin, "minimax_h3_803", map[string]any{
+	empty := comfyUsage(t, plugin, "minimax_h3_adl_int8", map[string]any{
 		"prompt": "dance", "resolution": "768p竖", "ref_audio_0": "", "ref_image_0": "  ",
 	})
 	assert.Equal(t, float64(0), empty["media_inputs"])
+
+	// The zoom retargeting pair sends an image and a guide video.
+	replacement := comfyUsage(t, plugin, "minimax_h3_zm_titi", map[string]any{
+		"ref_image": "https://cdn.example/reference.png",
+		"ref_video": "https://cdn.example/motion.mp4",
+	})
+	assert.Equal(t, map[string]any{"seconds": float64(10), "resolution": "768p", "media_inputs": float64(2)}, replacement)
 
 	// Retargeting sends an image and a video.
 	retargeting := comfyUsage(t, plugin, comfyRetargetingModel, map[string]any{
@@ -778,14 +830,24 @@ func TestComfyUIRequestSchemaDocumentsEveryModel(t *testing.T) {
 	require.NotNil(t, seed.Max)
 	assert.EqualValues(t, 999999999999999, *seed.Max)
 
-	// 804 keeps the vendor's larger seed bound; zm_u22 starts seeds at zero.
-	wideSeed := comfyParameter(t, plugin, "minimax_h3_804", "seed")
-	require.NotNil(t, wideSeed.Max)
-	assert.EqualValues(t, 100000000000000000, *wideSeed.Max)
-	assert.Equal(t, "string", comfyParameter(t, plugin, "minimax_h3_804", "style_preset").Type)
+	// The adl_int8 family accepts the full seed range and starts at zero;
+	// zm_u22 likewise accepts zero; the ordinary workflows start at one.
+	fullSeed := comfyParameter(t, plugin, "minimax_h3_adl_int8", "seed")
+	require.NotNil(t, fullSeed.Max)
+	assert.EqualValues(t, 999999999999999, *fullSeed.Max)
+	assert.EqualValues(t, 0, *fullSeed.Min)
+	assert.Equal(t, "string", comfyParameter(t, plugin, "minimax_h3_zm_titim", "video_subject_to_replace").Type)
 	zmSeed := comfyParameter(t, plugin, "minimax_h3_zm_u22", "seed")
 	require.NotNil(t, zmSeed.Min)
 	assert.EqualValues(t, 0, *zmSeed.Min)
+
+	// The zoom retargeting pair reads a 5–25s clip and starts at 10s.
+	replacementDuration := comfyParameter(t, plugin, "minimax_h3_zm_titi", "duration")
+	require.NotNil(t, replacementDuration.Min)
+	require.NotNil(t, replacementDuration.Max)
+	assert.EqualValues(t, 5, *replacementDuration.Min)
+	assert.EqualValues(t, 25, *replacementDuration.Max)
+	assert.EqualValues(t, 10, replacementDuration.Default)
 
 	// The audio-driven workflow exposes audio_duration instead of duration.
 	audioDuration := comfyParameter(t, plugin, "minimax_h3_image_audio_to_video", "audio_duration")
