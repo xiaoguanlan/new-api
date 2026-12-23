@@ -114,8 +114,16 @@ export interface ToolSurchargeItem {
   price: number
 }
 
+export interface MediaCacheItem {
+  id: number
+  type: string
+  mime_type?: string
+  url: string
+}
+
 export interface LogOtherData {
   media_urls?: string[]
+  media_items?: MediaCacheItem[]
   admin_info?: {
     request_policy?: PolicyEvent[]
     is_multi_key?: boolean

@@ -5,6 +5,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -24,6 +25,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/setting/system_setting"
 	"github.com/gin-gonic/gin"
+	"github.com/tidwall/gjson"
 )
 
 const (
@@ -226,6 +228,141 @@ func MediaCacheItemURL(item *model.MediaCacheItem) string {
 		return ""
 	}
 	return u
+}
+
+// AttachMediaCacheToLogs adds the locally cached task media to each log's
+// other metadata so record details can preview it. Task consume logs are
+// written at submission time, before the media exists, so the link is resolved
+// from the durable media_cache_items rows whenever logs are read.
+func AttachMediaCacheToLogs(logs []*model.Log) {
+	if len(logs) == 0 {
+		return
+	}
+	taskIDs := make([]string, 0, len(logs))
+	seen := make(map[string]struct{}, len(logs))
+	for _, log := range logs {
+		if log == nil {
+			continue
+		}
+		taskID := TaskIDFromLogOther(log.Other)
+		if taskID == "" {
+			continue
+		}
+		if _, exists := seen[taskID]; exists {
+			continue
+		}
+		seen[taskID] = struct{}{}
+		taskIDs = append(taskIDs, taskID)
+	}
+	if len(taskIDs) == 0 {
+		return
+	}
+	items, err := model.ListMediaCacheItemsByTasks(taskIDs)
+	if err != nil || len(items) == 0 {
+		return
+	}
+	byTask := make(map[string][]MediaCacheItemInfo, len(taskIDs))
+	for _, item := range items {
+		if item == nil {
+			continue
+		}
+		url := mediaCacheLogURL(item)
+		if url == "" {
+			continue
+		}
+		byTask[item.TaskId] = append(byTask[item.TaskId], MediaCacheItemInfo{
+			Id:        item.Id,
+			MediaType: item.MediaType,
+			MimeType:  item.MimeType,
+			Url:       url,
+		})
+	}
+	for _, log := range logs {
+		if log == nil {
+			continue
+		}
+		taskID := TaskIDFromLogOther(log.Other)
+		if taskID == "" {
+			continue
+		}
+		if infos := byTask[taskID]; len(infos) > 0 {
+			log.Other = setLogOtherMediaItems(log.Other, infos)
+		}
+	}
+}
+
+func setLogOtherMediaItems(other string, items []MediaCacheItemInfo) string {
+	var values map[string]json.RawMessage
+	if err := common.UnmarshalJsonStr(other, &values); err != nil {
+		return other
+	}
+	if values == nil {
+		values = make(map[string]json.RawMessage)
+	}
+	encodedItems, err := common.Marshal(items)
+	if err != nil {
+		return other
+	}
+	urls := make([]string, 0, len(items))
+	for _, item := range items {
+		urls = append(urls, item.Url)
+	}
+	encodedURLs, err := common.Marshal(urls)
+	if err != nil {
+		return other
+	}
+	values["media_items"] = encodedItems
+	values["media_urls"] = encodedURLs
+	encoded, err := common.Marshal(values)
+	if err != nil {
+		return other
+	}
+	return string(encoded)
+}
+
+// mediaCacheLogURL prefers an absolute capability URL and falls back to a
+// same-origin path when no public base address is configured, since log
+// previews are rendered in the web console of the same gateway. A default
+// loopback address is not usable from a browser on another host.
+func mediaCacheLogURL(item *model.MediaCacheItem) string {
+	if item == nil || item.Id <= 0 {
+		return ""
+	}
+	if mediaCacheHasPublicBaseAddress() {
+		if url := MediaCacheItemURL(item); url != "" {
+			return url
+		}
+	}
+	access, err := IssueMediaCacheAccess(item.Id)
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprintf("%s%d?%s=%s", mediaCacheItemRoutePrefix, item.Id, MediaCacheAccessQueryParameter, url.QueryEscape(access))
+}
+
+func mediaCacheHasPublicBaseAddress() bool {
+	base := strings.TrimSpace(system_setting.TaskPublicAddress)
+	if base == "" {
+		base = strings.TrimSpace(system_setting.ServerAddress)
+	}
+	if base == "" {
+		return false
+	}
+	parsed, err := url.Parse(base)
+	if err != nil || parsed.Host == "" {
+		return false
+	}
+	host := strings.ToLower(parsed.Hostname())
+	return host != "localhost" && host != "127.0.0.1" && host != "::1"
+}
+
+// TaskIDFromLogOther reads the task id a task consume or refund log records
+// under other.task_id.
+func TaskIDFromLogOther(other string) string {
+	if strings.TrimSpace(other) == "" {
+		return ""
+	}
+	return strings.TrimSpace(gjson.Get(other, "task_id").String())
 }
 
 func mediaCacheItemInfo(item *model.MediaCacheItem) MediaCacheItemInfo {

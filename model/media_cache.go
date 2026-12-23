@@ -75,6 +75,17 @@ func ListMediaCacheItemsBefore(cutoff int64, limit int) ([]*MediaCacheItem, erro
 	return items, err
 }
 
+// ListMediaCacheItemsByTasks returns all cached items for the given task ids,
+// ordered oldest first so the first artifact stays first.
+func ListMediaCacheItemsByTasks(taskIds []string) ([]*MediaCacheItem, error) {
+	if len(taskIds) == 0 {
+		return nil, nil
+	}
+	var items []*MediaCacheItem
+	err := DB.Where("task_id IN ?", taskIds).Order("id asc").Find(&items).Error
+	return items, err
+}
+
 // ListMediaCacheItemsOldest returns oldest items for size-based eviction.
 func ListMediaCacheItemsOldest(limit int) ([]*MediaCacheItem, error) {
 	var items []*MediaCacheItem

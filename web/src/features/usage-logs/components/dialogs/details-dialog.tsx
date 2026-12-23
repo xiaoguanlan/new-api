@@ -91,6 +91,7 @@ import {
   isTimingLogType,
 } from '../../lib/utils'
 import { USAGE_BILLING_PATH, type LogOtherData } from '../../types'
+import { LogMediaPreview } from '../log-media-preview'
 import { ResponseModelDetails } from '../model-badge'
 import { PluginAuthorLink } from '../plugin-author-link'
 import { DetailRow, DetailSection } from './log-detail-layout'
@@ -695,34 +696,7 @@ export function DetailsDialog(props: DetailsDialogProps) {
       bodyClassName='pr-2 sm:pr-4'
     >
       <div className='w-full max-w-full min-w-0 space-y-2.5 overflow-x-hidden py-1 sm:space-y-3'>
-        {other?.media_urls && other.media_urls.length > 0 && (
-          <div className='min-w-0 space-y-2'>
-            {other.media_urls.map((url, index) => {
-              const isVideo = /\.(mp4|webm|mov)(\?|$)/i.test(url)
-              const mediaKey = `${url}:${index}`
-              if (isVideo) {
-                return (
-                  <video
-                    key={mediaKey}
-                    src={url}
-                    controls
-                    preload='metadata'
-                    className='max-h-80 w-full rounded-md bg-black'
-                  />
-                )
-              }
-              return (
-                <img
-                  key={mediaKey}
-                  src={url}
-                  alt={t('Generated media')}
-                  loading='lazy'
-                  className='max-h-80 w-full rounded-md object-contain'
-                />
-              )
-            })}
-          </div>
-        )}
+        <LogMediaPreview other={other} />
         {/* Overview section - key identifiers */}
         <div className='min-w-0 space-y-1'>
           {props.log.request_id && (

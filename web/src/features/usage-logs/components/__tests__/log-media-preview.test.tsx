@@ -1,0 +1,77 @@
+/*
+Copyright (C) 2023-2026 QuantumNous
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+For commercial licensing, please contact support@quantumnous.com
+*/
+import { render, screen } from '@testing-library/react'
+import { describe, expect, test } from 'vitest'
+
+import { LogMediaPreview } from '../log-media-preview'
+
+describe('log media preview', () => {
+  test('renders cached task media items with their media type', () => {
+    const { container } = render(
+      <LogMediaPreview
+        other={{
+          media_items: [
+            {
+              id: 1,
+              type: 'video',
+              mime_type: 'video/mp4',
+              url: '/api/media/1?access=token',
+            },
+            {
+              id: 2,
+              type: 'image',
+              mime_type: 'image/png',
+              url: 'https://gateway.example/api/media/2?access=token',
+            },
+          ],
+        }}
+      />
+    )
+
+    const video = container.querySelector('video')
+    expect(video).not.toBeNull()
+    expect(video?.getAttribute('src')).toBe('/api/media/1?access=token')
+    expect(video?.hasAttribute('controls')).toBe(true)
+    const image = screen.getByAltText('Generated media')
+    expect(image.getAttribute('src')).toBe(
+      'https://gateway.example/api/media/2?access=token'
+    )
+  })
+
+  test('renders generated image URLs from media_urls when no task items exist', () => {
+    const { container } = render(
+      <LogMediaPreview
+        other={{
+          media_urls: [
+            'https://gateway.example/api/media/3?access=token',
+            'https://gateway.example/api/media/4?access=token',
+          ],
+        }}
+      />
+    )
+
+    expect(container.querySelectorAll('img')).toHaveLength(2)
+    expect(container.querySelector('video')).toBeNull()
+  })
+
+  test('renders nothing when no cached media is attached', () => {
+    const { container } = render(<LogMediaPreview other={{ is_task: true }} />)
+    expect(container.firstChild).toBeNull()
+  })
+})

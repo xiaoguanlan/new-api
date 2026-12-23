@@ -66,6 +66,7 @@ func GetAllLogs(c *gin.Context) {
 	} else {
 		model.FormatRootLogs(logs)
 	}
+	service.AttachMediaCacheToLogs(logs)
 	pageInfo.SetTotal(int(total))
 	pageInfo.SetItems(logs)
 	common.ApiSuccess(c, pageInfo)
@@ -88,6 +89,7 @@ func GetUserLogs(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
+	service.AttachMediaCacheToLogs(logs)
 	pageInfo.SetTotal(int(total))
 	pageInfo.SetItems(logs)
 	common.ApiSuccess(c, pageInfo)
@@ -193,6 +195,7 @@ func GetLogByKey(c *gin.Context) {
 		})
 		return
 	}
+	service.AttachMediaCacheToLogs(logs)
 	c.JSON(200, gin.H{
 		"success": true,
 		"message": "",
