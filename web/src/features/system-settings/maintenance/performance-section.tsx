@@ -817,7 +817,7 @@ function MediaCacheSection() {
     <div className='space-y-4 rounded-lg border p-4'>
       <div className='flex items-center justify-between gap-2'>
         <div>
-          <p className='text-sm font-medium'>{t('Media local cache')}</p>
+          <p className='text-sm font-medium'>{t('Local media cache')}</p>
           <p className='text-muted-foreground text-xs'>
             {t(
               'Cache generated videos, images and audio on local disk and serve them without exposing upstream URLs.'
