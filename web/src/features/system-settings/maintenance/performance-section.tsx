@@ -47,6 +47,7 @@ import {
   FormMessage,
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { Progress } from '@/components/ui/progress'
 import { Separator } from '@/components/ui/separator'
 import { Switch } from '@/components/ui/switch'
@@ -828,7 +829,9 @@ function MediaCacheSection() {
       </div>
       <div className='grid grid-cols-1 gap-4 md:grid-cols-3'>
         <div className='space-y-1'>
-          <FormLabel>{t('Cache directory')}</FormLabel>
+          <Label className='text-sm font-medium'>
+            {t('Cache directory')}
+          </Label>
           <Input
             value={dir}
             onChange={(event) => setDir(event.target.value)}
@@ -836,7 +839,9 @@ function MediaCacheSection() {
           />
         </div>
         <div className='space-y-1'>
-          <FormLabel>{t('Max cache size (GB)')}</FormLabel>
+          <Label className='text-sm font-medium'>
+            {t('Max cache size (GB)')}
+          </Label>
           <Input
             type='number'
             min={0}
@@ -846,7 +851,9 @@ function MediaCacheSection() {
           />
         </div>
         <div className='space-y-1'>
-          <FormLabel>{t('Retention (hours)')}</FormLabel>
+          <Label className='text-sm font-medium'>
+            {t('Retention (hours)')}
+          </Label>
           <Input
             type='number'
             min={0}
