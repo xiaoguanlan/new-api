@@ -22,7 +22,7 @@ import { describe, expect, test } from 'vitest'
 import { LogMediaPreview } from '../log-media-preview'
 
 describe('log media preview', () => {
-  test('renders cached task media items with their media type', () => {
+  test('renders cached task media items as links without a player', () => {
     const { container } = render(
       <LogMediaPreview
         other={{
@@ -44,17 +44,20 @@ describe('log media preview', () => {
       />
     )
 
-    const video = container.querySelector('video')
-    expect(video).not.toBeNull()
-    expect(video?.getAttribute('src')).toBe('/api/media/1?access=token')
-    expect(video?.hasAttribute('controls')).toBe(true)
-    const image = screen.getByAltText('Generated media')
-    expect(image.getAttribute('src')).toBe(
-      'https://gateway.example/api/media/2?access=token'
-    )
+    expect(container.querySelector('video')).toBeNull()
+    expect(container.querySelector('audio')).toBeNull()
+    expect(container.querySelector('img')).toBeNull()
+    expect(
+      screen.getByRole('link', { name: '/api/media/1?access=token' })
+    ).toHaveAttribute('href', '/api/media/1?access=token')
+    expect(
+      screen.getByRole('link', {
+        name: 'https://gateway.example/api/media/2?access=token',
+      })
+    ).toHaveAttribute('href', 'https://gateway.example/api/media/2?access=token')
   })
 
-  test('renders generated image URLs from media_urls when no task items exist', () => {
+  test('renders generated media URLs from media_urls as links', () => {
     const { container } = render(
       <LogMediaPreview
         other={{
@@ -66,7 +69,8 @@ describe('log media preview', () => {
       />
     )
 
-    expect(container.querySelectorAll('img')).toHaveLength(2)
+    expect(screen.getAllByRole('link')).toHaveLength(2)
+    expect(container.querySelectorAll('img')).toHaveLength(0)
     expect(container.querySelector('video')).toBeNull()
   })
 
@@ -75,7 +79,7 @@ describe('log media preview', () => {
     expect(container.firstChild).toBeNull()
   })
 
-  test('shows the media link with copy and open controls below the preview', () => {
+  test('shows the media link with copy and open controls', () => {
     render(
       <LogMediaPreview
         other={{

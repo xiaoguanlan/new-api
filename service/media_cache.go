@@ -777,8 +777,18 @@ func CleanupMediaCache() (deleted int, freed int64) {
 }
 
 func cleanupOrphanMediaCacheFilesLocked() {
-	root := mediaCacheRoot()
-	items, _ := model.ListMediaCacheItemsOldest(100000)
+	// The configured cache dir may be relative (for example "data/media-cache").
+	// Walk an absolute root so on-disk paths match the absolute paths derived
+	// from the database rows; otherwise every cached file looks like an orphan.
+	root, err := filepath.Abs(mediaCacheRoot())
+	if err != nil {
+		return
+	}
+	items, err := model.ListMediaCacheItemsOldest(100000)
+	if err != nil {
+		// Never treat the cache as empty when the database lookup fails.
+		return
+	}
 	known := make(map[string]struct{}, len(items))
 	for _, item := range items {
 		if abs, err := resolveMediaCacheAbsolutePath(item.FilePath); err == nil {
@@ -789,12 +799,13 @@ func cleanupOrphanMediaCacheFilesLocked() {
 		if err != nil || info == nil || info.IsDir() {
 			return nil
 		}
-		if strings.HasSuffix(path, ".tmp") && time.Since(info.ModTime()) > time.Hour {
-			_ = os.Remove(path)
+		cleaned := filepath.Clean(path)
+		if strings.HasSuffix(cleaned, ".tmp") && time.Since(info.ModTime()) > time.Hour {
+			_ = os.Remove(cleaned)
 			return nil
 		}
-		if _, ok := known[filepath.Clean(path)]; !ok {
-			_ = os.Remove(path)
+		if _, ok := known[cleaned]; !ok {
+			_ = os.Remove(cleaned)
 		}
 		return nil
 	})

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -87,6 +88,37 @@ func TestMediaCacheCleanupExpiresOldItems(t *testing.T) {
 	assert.EqualValues(t, len("pngdata"), freed)
 	_, _, ok := ResolveMediaCacheForTask("task-old", "image")
 	assert.False(t, ok)
+}
+
+func TestMediaCacheCleanupKeepsFilesWhenDirIsRelative(t *testing.T) {
+	model.DB.Exec("DELETE FROM media_cache_items")
+	cwd, err := os.Getwd()
+	require.NoError(t, err)
+	dir, err := os.MkdirTemp(cwd, "media-cache-relative-")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	old := common.GetMediaCacheConfig()
+	common.SetMediaCacheConfig(common.MediaCacheConfig{
+		Enabled:                true,
+		Dir:                    filepath.Base(dir),
+		MaxSizeBytes:           10 << 20,
+		RetentionSeconds:       24 * 3600,
+		CleanupIntervalSeconds: 300,
+		HideUpstreamURL:        true,
+	})
+	t.Cleanup(func() { common.SetMediaCacheConfig(old) })
+
+	_, err = SaveMediaCacheBytes(7, "task-relative-dir", "video", "", model.MediaCacheSourceTaskArtifact, "video", "video/mp4", []byte("video-bytes"))
+	require.NoError(t, err)
+	strayPath := filepath.Join(dir, "stray.bin")
+	require.NoError(t, os.WriteFile(strayPath, []byte("stray"), 0o600))
+
+	CleanupMediaCache()
+
+	_, abs, ok := ResolveMediaCacheForTask("task-relative-dir", "video")
+	require.True(t, ok, "cached media recorded in the database must be kept")
+	assert.FileExists(t, abs)
+	assert.NoFileExists(t, strayPath, "unreferenced files should still be removed")
 }
 
 func TestRewriteGeneratedImageResponseUsesLocalURLs(t *testing.T) {

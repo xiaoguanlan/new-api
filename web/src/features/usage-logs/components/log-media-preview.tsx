@@ -22,7 +22,7 @@ import { useTranslation } from 'react-i18next'
 import { CopyButton } from '@/components/copy-button'
 import { Button } from '@/components/ui/button'
 
-import { logMediaEntries, type LogMediaEntry } from '../lib/log-media'
+import { logMediaEntries } from '../lib/log-media'
 import type { LogOtherData } from '../types'
 
 function LogMediaLink(props: { url: string }) {
@@ -61,34 +61,6 @@ function LogMediaLink(props: { url: string }) {
   )
 }
 
-function LogMediaBody(props: { entry: LogMediaEntry }) {
-  const { t } = useTranslation()
-  if (props.entry.type === 'video') {
-    return (
-      <video
-        src={props.entry.url}
-        controls
-        preload='metadata'
-        playsInline
-        className='max-h-80 w-full rounded-md bg-black'
-      />
-    )
-  }
-  if (props.entry.type === 'audio') {
-    return (
-      <audio src={props.entry.url} controls preload='none' className='w-full' />
-    )
-  }
-  return (
-    <img
-      src={props.entry.url}
-      alt={t('Generated media')}
-      loading='lazy'
-      className='max-h-80 w-full rounded-md object-contain'
-    />
-  )
-}
-
 export function LogMediaPreview(props: { other: LogOtherData | null }) {
   const entries = logMediaEntries(props.other)
   if (entries.length === 0) return null
@@ -96,10 +68,7 @@ export function LogMediaPreview(props: { other: LogOtherData | null }) {
   return (
     <div className='min-w-0 space-y-2'>
       {entries.map((entry) => (
-        <div key={entry.key} className='min-w-0 space-y-1'>
-          <LogMediaBody entry={entry} />
-          <LogMediaLink url={entry.url} />
-        </div>
+        <LogMediaLink key={entry.key} url={entry.url} />
       ))}
     </div>
   )

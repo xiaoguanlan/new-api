@@ -21,6 +21,7 @@ import { GitBranch, Sparkles, KeyRound } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { CopyButton } from '@/components/copy-button'
 import { GroupBadge } from '@/components/group-badge'
 import { StatusBadge, type StatusBadgeProps } from '@/components/status-badge'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
@@ -714,21 +715,31 @@ export function useCommonLogsColumns(
             logMediaEntries(other).find((entry) => entry.url)?.url ?? ''
           if (!firstUrl) return null
           return (
-            <a
-              href={firstUrl}
-              target='_blank'
-              rel='noopener noreferrer'
-              className='text-foreground text-xs font-medium hover:underline'
-              title={firstUrl}
-            >
-              {t('View')}
-            </a>
+            <div className='flex items-center gap-1'>
+              <a
+                href={firstUrl}
+                target='_blank'
+                rel='noopener noreferrer'
+                className='text-foreground text-xs font-medium hover:underline'
+                title={firstUrl}
+              >
+                {t('View')}
+              </a>
+              <CopyButton
+                value={firstUrl}
+                size='icon'
+                tooltip={t('Copy Link')}
+                aria-label={t('Copy Link')}
+                className='size-6'
+                iconClassName='size-3.5'
+              />
+            </div>
           )
         },
         enableSorting: false,
-        size: 70,
-        minSize: 60,
-        maxSize: 100,
+        size: 90,
+        minSize: 80,
+        maxSize: 120,
         meta: { label: t('Media') },
       },
       {
