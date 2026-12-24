@@ -74,4 +74,29 @@ describe('log media preview', () => {
     const { container } = render(<LogMediaPreview other={{ is_task: true }} />)
     expect(container.firstChild).toBeNull()
   })
+
+  test('shows the media link with copy and open controls below the preview', () => {
+    render(
+      <LogMediaPreview
+        other={{
+          media_items: [
+            {
+              id: 1,
+              type: 'video',
+              mime_type: 'video/mp4',
+              url: '/api/media/1?access=token',
+            },
+          ],
+        }}
+      />
+    )
+
+    const link = screen.getByRole('link', { name: '/api/media/1?access=token' })
+    expect(link.getAttribute('href')).toBe('/api/media/1?access=token')
+    expect(link).toHaveAttribute('target', '_blank')
+    expect(screen.getByRole('button', { name: 'Copy Link' })).toBeVisible()
+    expect(
+      screen.getByRole('button', { name: 'Open in new tab' })
+    ).toHaveAttribute('href', '/api/media/1?access=token')
+  })
 })

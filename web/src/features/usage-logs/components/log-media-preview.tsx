@@ -16,100 +16,91 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { ExternalLink } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
-import type { LogOtherData, MediaCacheItem } from '../types'
+import { CopyButton } from '@/components/copy-button'
+import { Button } from '@/components/ui/button'
 
-interface LogMediaEntry {
-  key: string
-  type: string
-  url: string
+import { logMediaEntries, type LogMediaEntry } from '../lib/log-media'
+import type { LogOtherData } from '../types'
+
+function LogMediaLink(props: { url: string }) {
+  const { t } = useTranslation()
+  return (
+    <div className='bg-muted/40 flex min-w-0 items-center gap-1 rounded-md px-2 py-1'>
+      <a
+        href={props.url}
+        target='_blank'
+        rel='noopener noreferrer'
+        className='text-primary min-w-0 flex-1 truncate font-mono text-[11px] hover:underline'
+        title={props.url}
+      >
+        {props.url}
+      </a>
+      <CopyButton
+        value={props.url}
+        size='icon'
+        tooltip={t('Copy Link')}
+        aria-label={t('Copy Link')}
+        className='size-6'
+      />
+      <Button
+        variant='ghost'
+        size='icon'
+        className='size-6'
+        nativeButton={false}
+        aria-label={t('Open in new tab')}
+        render={
+          <a href={props.url} target='_blank' rel='noopener noreferrer' />
+        }
+      >
+        <ExternalLink className='size-3.5' />
+      </Button>
+    </div>
+  )
 }
 
-function mediaTypeFromMime(mimeType?: string): string {
-  const value = (mimeType ?? '').toLowerCase()
-  if (value.startsWith('video/')) return 'video'
-  if (value.startsWith('audio/')) return 'audio'
-  if (value.startsWith('image/')) return 'image'
-  return ''
-}
-
-function isVideoUrl(url: string): boolean {
-  return /\.(mp4|webm|mov)(\?|$)/i.test(url)
-}
-
-function mediaTypeFromItem(item: MediaCacheItem, url: string): string {
-  const fromMime = mediaTypeFromMime(item.mime_type)
-  if (fromMime) return fromMime
-  if (item.type === 'video' || item.type === 'audio' || item.type === 'image') {
-    return item.type
+function LogMediaBody(props: { entry: LogMediaEntry }) {
+  const { t } = useTranslation()
+  if (props.entry.type === 'video') {
+    return (
+      <video
+        src={props.entry.url}
+        controls
+        preload='metadata'
+        playsInline
+        className='max-h-80 w-full rounded-md bg-black'
+      />
+    )
   }
-  return isVideoUrl(url) ? 'video' : 'image'
-}
-
-function logMediaEntries(other: LogOtherData | null): LogMediaEntry[] {
-  if (!other) return []
-  if (other.media_items?.length) {
-    return other.media_items
-      .filter(
-        (item): item is MediaCacheItem =>
-          Boolean(item && item.url && typeof item.url === 'string')
-      )
-      .map((item, index) => ({
-        key: `${item.id}:${index}`,
-        type: mediaTypeFromItem(item, item.url),
-        url: item.url,
-      }))
+  if (props.entry.type === 'audio') {
+    return (
+      <audio src={props.entry.url} controls preload='none' className='w-full' />
+    )
   }
-  return (other.media_urls ?? [])
-    .filter((url) => Boolean(url))
-    .map((url, index) => ({
-      key: `${url}:${index}`,
-      type: isVideoUrl(url) ? 'video' : 'image',
-      url,
-    }))
+  return (
+    <img
+      src={props.entry.url}
+      alt={t('Generated media')}
+      loading='lazy'
+      className='max-h-80 w-full rounded-md object-contain'
+    />
+  )
 }
 
 export function LogMediaPreview(props: { other: LogOtherData | null }) {
-  const { t } = useTranslation()
   const entries = logMediaEntries(props.other)
   if (entries.length === 0) return null
 
   return (
     <div className='min-w-0 space-y-2'>
-      {entries.map((entry) => {
-        if (entry.type === 'video') {
-          return (
-            <video
-              key={entry.key}
-              src={entry.url}
-              controls
-              preload='metadata'
-              className='max-h-80 w-full rounded-md bg-black'
-            />
-          )
-        }
-        if (entry.type === 'audio') {
-          return (
-            <audio
-              key={entry.key}
-              src={entry.url}
-              controls
-              preload='none'
-              className='w-full'
-            />
-          )
-        }
-        return (
-          <img
-            key={entry.key}
-            src={entry.url}
-            alt={t('Generated media')}
-            loading='lazy'
-            className='max-h-80 w-full rounded-md object-contain'
-          />
-        )
-      })}
+      {entries.map((entry) => (
+        <div key={entry.key} className='min-w-0 space-y-1'>
+          <LogMediaBody entry={entry} />
+          <LogMediaLink url={entry.url} />
+        </div>
+      ))}
     </div>
   )
 }

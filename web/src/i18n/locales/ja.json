@@ -3668,6 +3668,7 @@
     "Mean request latency": "平均リクエスト時間",
     "Mean time per output token": "出力トークンあたりの平均時間",
     "Mean time to first token": "最初のトークンまでの平均時間",
+    "Media": "メディア",
     "Media access expired. Please try again.": "メディアへのアクセス期限が切れました。もう一度お試しください。",
     "Media preview failed. Please try again.": "メディアのプレビューに失敗しました。もう一度お試しください。",
     "Media pricing": "メディア料金",

@@ -75,6 +75,7 @@ import {
 import type { LogOtherData } from '../../types'
 import { DetailsDialog } from '../dialogs/details-dialog'
 import { LogCostDisplay } from '../log-cost-display'
+import { hasLogMedia, logMediaEntries } from '../../lib/log-media'
 import { ModelBadge } from '../model-badge'
 import { TimingMetricsCell, StreamTpsCell } from '../timing-metrics-cell'
 import { useUsageLogsContext } from '../usage-logs-provider'
@@ -697,6 +698,38 @@ export function useCommonLogsColumns(
           )
         },
         meta: { mobileTitle: true },
+      },
+      {
+        id: 'media',
+        header: t('Media'),
+        accessorFn: (row) => hasLogMedia(parseLogOther(row.other)),
+        cell: function MediaCell({ row }) {
+          const log = row.original
+          if (!isDisplayableLogType(log.type)) return null
+          const other = parseLogOther(log.other)
+          if (!hasLogMedia(other)) {
+            return <span className='text-muted-foreground/60 text-xs'>-</span>
+          }
+          const firstUrl =
+            logMediaEntries(other).find((entry) => entry.url)?.url ?? ''
+          if (!firstUrl) return null
+          return (
+            <a
+              href={firstUrl}
+              target='_blank'
+              rel='noopener noreferrer'
+              className='text-foreground text-xs font-medium hover:underline'
+              title={firstUrl}
+            >
+              {t('View')}
+            </a>
+          )
+        },
+        enableSorting: false,
+        size: 70,
+        minSize: 60,
+        maxSize: 100,
+        meta: { label: t('Media') },
       },
       {
         accessorKey: 'is_stream',

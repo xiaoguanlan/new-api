@@ -3668,6 +3668,7 @@
     "Mean request latency": "Средняя задержка запроса",
     "Mean time per output token": "Среднее время на выходной токен",
     "Mean time to first token": "Средняя задержка первого токена",
+    "Media": "Медиа",
     "Media access expired. Please try again.": "Срок доступа к медиафайлу истёк. Повторите попытку.",
     "Media preview failed. Please try again.": "Не удалось просмотреть медиафайл. Повторите попытку.",
     "Media pricing": "Цены для медиа",

@@ -39,6 +39,8 @@ import {
   isTimingLogType,
 } from '../lib/utils'
 import { ModelBadge, ResponseModelDetails } from './model-badge'
+import { hasLogMedia } from '../lib/log-media'
+import { LogMediaPreview } from './log-media-preview'
 import { StreamTpsCell, TimingMetricsCell } from './timing-metrics-cell'
 import { useUsageLogsContext } from './usage-logs-provider'
 
@@ -312,6 +314,11 @@ export function CommonLogMobileCard<TData>(props: {
               {t('Cache')} ↑ {cacheWrite.toLocaleString()}
             </span>
           )}
+        </div>
+      )}
+      {displayable && props.cells.has('media') && hasLogMedia(other) && (
+        <div className='border-t pt-2'>
+          <LogMediaPreview other={other} />
         </div>
       )}
       {contentCell && (
