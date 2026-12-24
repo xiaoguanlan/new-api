@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>hymaoai 接入文档</title>
+<meta name="description" content="hymaoai API 接入文档：调用地址、认证方式、路由清单、快速开始、余额与用量查询。">
+<style>
+:root{
+  --bg:#ffffff;--fg:#1a1a1a;--muted:#6b7280;--line:#e5e7eb;
+  --card:#fafafa;--code-bg:#f6f8fa;--code-fg:#24292f;--accent:#2563eb;
+  --th:#f3f4f6;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#0f1115;--fg:#e6e6e6;--muted:#9aa3ae;--line:#272c33;
+    --card:#151a21;--code-bg:#0b0e13;--code-fg:#d6dde6;--accent:#60a5fa;
+    --th:#1a2028;
+  }
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{
+  margin:0;background:var(--bg);color:var(--fg);
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  font-size:15px;line-height:1.75;
+}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+header{
+  position:sticky;top:0;z-index:10;background:var(--bg);
+  border-bottom:1px solid var(--line);backdrop-filter:blur(8px);
+}
+.hd{max-width:960px;margin:0 auto;padding:12px 20px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.brand{font-weight:700;font-size:16px;letter-spacing:.3px}
+.brand span{color:var(--muted);font-weight:400;font-size:13px;margin-left:8px}
+.hd a{font-size:13px}
+main{max-width:960px;margin:0 auto;padding:28px 20px 80px}
+h1{font-size:26px;margin:0 0 6px;letter-spacing:.5px}
+.sub{color:var(--muted);margin:0 0 26px;font-size:14px}
+h2{font-size:19px;margin:44px 0 14px;padding-top:22px;border-top:1px solid var(--line)}
+h2:first-of-type{border-top:0;padding-top:0;margin-top:0}
+h3{font-size:15px;margin:26px 0 10px;color:var(--fg)}
+p{margin:10px 0}
+ul,ol{margin:10px 0;padding-left:22px}
+li{margin:5px 0}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;font-size:13px}
+p code,li code,td code{background:var(--th);padding:2px 5px;border-radius:4px;border:1px solid var(--line)}
+pre{
+  position:relative;background:var(--code-bg);color:var(--code-fg);
+  border:1px solid var(--line);border-radius:10px;
+  padding:14px 16px;overflow-x:auto;margin:12px 0;font-size:13px;line-height:1.6;
+}
+pre code{font-size:13px}
+.copy{
+  position:absolute;top:8px;right:8px;font-size:12px;
+  background:var(--bg);color:var(--muted);border:1px solid var(--line);
+  border-radius:6px;padding:3px 8px;cursor:pointer;opacity:.9;
+}
+.copy:hover{color:var(--fg)}
+table{width:100%;border-collapse:collapse;margin:14px 0;font-size:14px}
+th,td{border:1px solid var(--line);padding:8px 12px;text-align:left;vertical-align:top}
+th{background:var(--th);font-weight:600;white-space:nowrap}
+td code{white-space:nowrap}
+.note{
+  background:var(--card);border:1px solid var(--line);border-left:3px solid var(--accent);
+  border-radius:8px;padding:12px 16px;margin:16px 0;
+}
+.note b{color:var(--fg)}
+.warn{border-left-color:#f59e0b}
+.toc{
+  background:var(--card);border:1px solid var(--line);border-radius:10px;
+  padding:14px 20px;margin:20px 0 8px;
+}
+.toc div{color:var(--muted);font-size:12px;margin-bottom:6px;letter-spacing:.5px}
+.toc ol{margin:0;padding-left:20px;columns:2;column-gap:28px}
+.toc li{margin:3px 0;font-size:14px}
+@media(max-width:640px){
+  .toc ol{columns:1}
+  h1{font-size:22px}
+  h2{font-size:17px}
+  th,td{padding:7px 9px;font-size:13px}
+  pre{font-size:12px;padding:12px}
+}
+footer{color:var(--muted);font-size:13px;border-top:1px solid var(--line);margin-top:50px;padding-top:18px}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="hd">
+    <div class="brand">hymaoai <span>API 接入文档</span></div>
+    <a href="https://hymaoai.cc">返回管理台 →</a>
+  </div>
+</header>
+
+<main>
+
+<h1>hymaoai 接入文档</h1>
+<p class="sub">一个 Base URL 接入多家主流大模型，兼容 OpenAI / Claude / Gemini 协议。</p>
+
+<div class="toc">
+  <div>目录</div>
+  <ol>
+    <li><a href="#endpoint">调用地址</a></li>
+    <li><a href="#auth">认证方式</a></li>
+    <li><a href="#routes">路由清单</a></li>
+    <li><a href="#quickstart">快速开始</a></li>
+    <li><a href="#stream">流式输出</a></li>
+    <li><a href="#models">查询模型列表</a></li>
+    <li><a href="#quota">余额与用量</a></li>
+    <li><a href="#errors">错误处理</a></li>
+    <li><a href="#faq">常见问题</a></li>
+  </ol>
+</div>
+
+<h2 id="endpoint">一、调用地址</h2>
+
+<p><b>API 基地址（Base URL）</b></p>
+<pre><code>https://api.hymaoai.cc</code></pre>
+
+<p>填域名根即可。OpenAI 兼容接口的实际路径是 <code>域名 + /v1 + 接口名</code>，例如 <code>https://api.hymaoai.cc/v1/chat/completions</code>。</p>
+
+<table>
+  <tr><th>用途</th><th>地址</th></tr>
+  <tr><td>管理台（注册 / 建令牌 / 充值 / 查日志）</td><td><code>https://hymaoai.cc</code></td></tr>
+  <tr><td>OpenAI 兼容 API</td><td><code>https://api.hymaoai.cc/v1</code></td></tr>
+  <tr><td>Claude 原生协议</td><td><code>https://api.hymaoai.cc/v1/messages</code></td></tr>
+  <tr><td>Gemini 原生协议</td><td><code>https://api.hymaoai.cc/v1beta</code></td></tr>
+  <tr><td>模型列表</td><td><code>https://api.hymaoai.cc/v1/models</code></td></tr>
+</table>
+
+<div class="note warn">
+  <b>最容易踩的坑：Base URL 到底填不填 <code>/v1</code>，取决于客户端。</b>
+  <ul>
+    <li>自己接收 <code>base_url</code> 的 SDK（OpenAI Python / Node）：<b>填到 <code>/v1</code></b> → <code>https://api.hymaoai.cc/v1</code></li>
+    <li>自己拼 <code>/v1/chat/completions</code> 的客户端：<b>只填域名</b> → <code>https://api.hymaoai.cc</code></li>
+    <li>两者混用会变成 <code>/v1/v1/chat/completions</code>。服务端已做兼容自动纠正，但仍建议按上表填写，避免不同客户端行为不一致</li>
+  </ul>
+</div>
+
+<h2 id="auth">二、认证方式</h2>
+
+<p>所有请求通过 <code>Authorization</code> 请求头携带令牌，令牌在管理台「令牌」页创建，形如 <code>sk-xxxxxxxx</code>。</p>
+
+<pre><code>Authorization: Bearer sk-你的令牌
+Content-Type: application/json</code></pre>
+
+<p>协议兼容头（可选，用于对接 Claude / Gemini 原生客户端）：</p>
+
+<table>
+  <tr><th>协议</th><th>认证头</th></tr>
+  <tr><td>OpenAI 兼容</td><td><code>Authorization: Bearer sk-xxx</code></td></tr>
+  <tr><td>Claude 原生</td><td><code>x-api-key: sk-xxx</code> + <code>anthropic-version: 2023-06-01</code></td></tr>
+  <tr><td>Gemini 原生</td><td><code>x-goog-api-key: sk-xxx</code>，或 URL 参数 <code>?key=sk-xxx</code></td></tr>
+</table>
+
+<p>一个令牌可以限制：可用模型、额度上限、过期时间、IP 白名单。<b>建议给每个应用单独建令牌</b>，方便单独吊销和查看用量。</p>
+
+<h2 id="routes">三、路由清单</h2>
+
+<h3>文本 / 对话</h3>
+<table>
+  <tr><th>方法</th><th>路径</th><th>说明</th></tr>
+  <tr><td>POST</td><td><code>/v1/chat/completions</code></td><td>对话补全（推荐，支持流式）</td></tr>
+  <tr><td>POST</td><td><code>/v1/completions</code></td><td>文本补全（旧接口）</td></tr>
+  <tr><td>POST</td><td><code>/v1/messages</code></td><td>Claude 原生消息接口</td></tr>
+  <tr><td>POST</td><td><code>/v1/responses</code></td><td>OpenAI Responses 接口（支持 WebSocket）</td></tr>
+  <tr><td>POST</td><td><code>/v1/embeddings</code></td><td>向量化</td></tr>
+  <tr><td>POST</td><td><code>/v1/rerank</code></td><td>重排序</td></tr>
+  <tr><td>POST</td><td><code>/v1/moderations</code></td><td>内容审核</td></tr>
+</table>
+
+<h3>图像 / 音频</h3>
+<table>
+  <tr><th>方法</th><th>路径</th><th>说明</th></tr>
+  <tr><td>POST</td><td><code>/v1/images/generations</code></td><td>图像生成</td></tr>
+  <tr><td>POST</td><td><code>/v1/images/edits</code></td><td>图像编辑</td></tr>
+  <tr><td>POST</td><td><code>/v1/audio/speech</code></td><td>语音合成</td></tr>
+  <tr><td>POST</td><td><code>/v1/audio/transcriptions</code></td><td>语音转文字</td></tr>
+  <tr><td>POST</td><td><code>/v1/audio/translations</code></td><td>语音翻译</td></tr>
+</table>
+
+<h3>模型 / 账户</h3>
+<table>
+  <tr><th>方法</th><th>路径</th><th>说明</th></tr>
+  <tr><td>GET</td><td><code>/v1/models</code></td><td>列出当前令牌可用模型</td></tr>
+  <tr><td>GET</td><td><code>/v1/models/{model}</code></td><td>单个模型详情</td></tr>
+  <tr><td>GET</td><td><code>/api/usage/token/</code></td><td>令牌额度与用量</td></tr>
+  <tr><td>GET</td><td><code>/dashboard/billing/subscription</code></td><td>账户总额度（OpenAI 兼容）</td></tr>
+  <tr><td>GET</td><td><code>/dashboard/billing/usage</code></td><td>账户已用额度（OpenAI 兼容）</td></tr>
+</table>
+
+<p><code>/v1beta/models</code> 为 Gemini 原生模型的列表入口。</p>
+
+<h2 id="quickstart">四、快速开始</h2>
+
+<h3>1. curl（非流式）</h3>
+<pre><code>curl https://api.hymaoai.cc/v1/chat/completions \
+  -H "Authorization: Bearer sk-你的令牌" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "gpt-4o-mini",
+    "messages": [
+      {"role": "user", "content": "用一句话说明什么是 token 聚合平台"}
+    ]
+  }'</code></pre>
+
+<h3>2. curl（流式）</h3>
+<pre><code>curl https://api.hymaoai.cc/v1/chat/completions \
+  -H "Authorization: Bearer sk-你的令牌" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "gpt-4o-mini",
+    "stream": true,
+    "messages": [{"role": "user", "content": "写一首关于秋天的四行诗"}]
+  }'</code></pre>
+
+<h3>3. Python（官方 SDK，无需改代码）</h3>
+<pre><code>from openai import OpenAI
+
+client = OpenAI(
+    api_key="sk-你的令牌",
+    base_url="https://api.hymaoai.cc/v1",   # 注意带 /v1
+)
+
+resp = client.chat.completions.create(
+    model="gpt-4o-mini",
+    messages=[{"role": "user", "content": "你好"}],
+)
+print(resp.choices[0].message.content)</code></pre>
+
+<p>流式：</p>
+<pre><code>stream = client.chat.completions.create(
+    model="gpt-4o-mini",
+    messages=[{"role": "user", "content": "你好"}],
+    stream=True,
+)
+for chunk in stream:
+    delta = chunk.choices[0].delta.content
+    if delta:
+        print(delta, end="", flush=True)</code></pre>
+
+<h3>4. Node.js</h3>
+<pre><code>import OpenAI from 'openai';
+
+const client = new OpenAI({
+  apiKey: 'sk-你的令牌',
+  baseURL: 'https://api.hymaoai.cc/v1',
+});
+
+const resp = await client.chat.completions.create({
+  model: 'gpt-4o-mini',
+  messages: [{ role: 'user', content: '你好' }],
+});
+console.log(resp.choices[0].message.content);</code></pre>
+
+<h3>5. Claude 原生格式</h3>
+<pre><code>curl https://api.hymaoai.cc/v1/messages \
+  -H "x-api-key: sk-你的令牌" \
+  -H "anthropic-version: 2023-06-01" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "claude-sonnet-4-20250514",
+    "max_tokens": 1024,
+    "messages": [{"role": "user", "content": "你好"}]
+  }'</code></pre>
+
+<h3>6. Gemini 原生格式</h3>
+<pre><code>curl "https://api.hymaoai.cc/v1beta/models/gemini-2.5-flash:generateContent?key=sk-你的令牌" \
+  -H "Content-Type: application/json" \
+  -d '{"contents":[{"parts":[{"text":"你好"}]}]}'</code></pre>
+
+<h2 id="stream">五、流式输出</h2>
+
+<p>开启 <code>"stream": true</code> 后返回 SSE（<code>text/event-stream</code>），每条数据为 <code>data: {json}</code>，以 <code>data: [DONE]</code> 结束：</p>
+
+<pre><code>data: {"id":"chatcmpl-xxx","object":"chat.completion.chunk","choices":[{"delta":{"content":"你"},"index":0}]}
+
+data: {"id":"chatcmpl-xxx","object":"chat.completion.chunk","choices":[{"delta":{"content":"好"},"index":0}]}
+
+data: [DONE]</code></pre>
+
+<div class="note">
+  流式响应中途断开时不会返回错误 JSON，客户端应按「是否收到 <code>[DONE]</code>」判断本次输出是否完整。
+</div>
+
+<h2 id="models">六、查询模型列表</h2>
+
+<pre><code>curl https://api.hymaoai.cc/v1/models \
+  -H "Authorization: Bearer sk-你的令牌"</code></pre>
+
+<pre><code>{
+  "object": "list",
+  "data": [
+    { "id": "gpt-4o-mini", "object": "model", "owned_by": "hymaoai" },
+    { "id": "claude-sonnet-4-20250514", "object": "model", "owned_by": "hymaoai" }
+  ]
+}</code></pre>
+
+<p><b>该接口只返回你当前令牌有权限调用的模型。</b>本文档中出现的模型名均为示例，实际可用清单以该接口返回为准。</p>
+
+<h2 id="quota">七、余额与用量</h2>
+
+<h3>1. 令牌额度（推荐）</h3>
+<pre><code>curl https://api.hymaoai.cc/api/usage/token/ \
+  -H "Authorization: Bearer sk-你的令牌"</code></pre>
+
+<pre><code>{
+  "code": true,
+  "message": "ok",
+  "data": {
+    "object": "token_usage",
+    "name": "我的应用",
+    "total_granted": 5000000,
+    "total_used": 120000,
+    "total_available": 4880000,
+    "unlimited_quota": false,
+    "model_limits": {},
+    "model_limits_enabled": false,
+    "expires_at": 0
+  }
+}</code></pre>
+
+<p>额度以平台内部单位 <code>quota</code> 计量，对应金额请在管理台「钱包 / 日志」页查看。<code>expires_at = 0</code> 表示永不过期。</p>
+
+<h3>2. OpenAI 兼容余额</h3>
+<pre><code>curl https://api.hymaoai.cc/dashboard/billing/subscription \
+  -H "Authorization: Bearer sk-你的令牌"</code></pre>
+
+<pre><code>{
+  "object": "billing_subscription",
+  "has_payment_method": true,
+  "soft_limit_usd": 71.25,
+  "hard_limit_usd": 71.25,
+  "system_hard_limit_usd": 71.25,
+  "access_until": 1893456000
+}</code></pre>
+
+<pre><code>curl https://api.hymaoai.cc/dashboard/billing/usage \
+  -H "Authorization: Bearer sk-你的令牌"</code></pre>
+
+<pre><code>{ "object": "list", "total_usage": 175 }</code></pre>
+
+<div class="note">
+  <code>total_usage</code> 沿用 OpenAI 约定，单位是<b>金额的 1/100</b>，除以 100 即为<b>人民币元</b>金额（上例 <code>175</code> 即 ¥1.75）。<br>
+  上方 <code>soft_limit_usd</code> / <code>hard_limit_usd</code> / <code>system_hard_limit_usd</code> 的字段名由 OpenAI 协议固定、不能改名，但本站以人民币计价，字段值同样是<b>人民币元</b>。
+</div>
+
+<h3>3. 计量与对账</h3>
+<ul>
+  <li>按 token 实际用量计费，输入与输出分别计量。</li>
+  <li>每次调用都会生成一条日志：模型、输入 / 输出 token、扣除额度、耗时、是否流式，可在管理台「日志」页逐条核对。</li>
+  <li>上游报错或超时的请求不计费；流式请求按实际产出的 token 结算。</li>
+</ul>
+
+<h2 id="errors">八、错误处理</h2>
+
+<p>错误统一返回 OpenAI 风格结构：</p>
+
+<pre><code>{
+  "error": {
+    "message": "无效的令牌",
+    "type": "new_api_error",
+    "code": "invalid_token"
+  }
+}</code></pre>
+
+<table>
+  <tr><th>状态码</th><th>含义</th><th>处理建议</th></tr>
+  <tr><td><code>401</code></td><td>令牌无效 / 缺失 / 已被删除</td><td>检查 <code>Authorization</code> 头，确认没多空格、没漏 <code>Bearer</code></td></tr>
+  <tr><td><code>403</code></td><td>无权访问该模型，或 IP 不在白名单</td><td>检查令牌的模型限制与 IP 白名单</td></tr>
+  <tr><td><code>404</code></td><td>路径写错（常见 <code>/v1/v1/</code>）</td><td>核对 Base URL 是否重复带 <code>/v1</code></td></tr>
+  <tr><td><code>429</code></td><td>触发限流</td><td>退避重试，或联系提高配额</td></tr>
+  <tr><td><code>500 / 502</code></td><td>上游异常或无可用渠道</td><td>重试；持续出现请联系我们</td></tr>
+</table>
+
+<p>余额不足时会返回明确的错误信息而非空结果，务必在业务侧做好异常捕获，避免把错误内容当作正常回复展示给终端用户。</p>
+
+<h2 id="faq">九、常见问题</h2>
+
+<p><b>Q：能用 LangChain / Dify / Cherry Studio / NextChat 这些吗？</b><br>
+可以。它们都走 OpenAI 兼容协议，Base URL 填 <code>https://api.hymaoai.cc/v1</code>，API Key 填 <code>sk-...</code> 即可。</p>
+
+<p><b>Q：同一个令牌能同时调 GPT 和 Claude 吗？</b><br>
+能，只要令牌的模型限制里包含这些模型。不同厂商的模型统一走同一个 Base URL，不需要切换地址。</p>
+
+<p><b>Q：为什么 <code>/v1/models</code> 里没有某个模型？</b><br>
+说明当前令牌的模型限制里没有放行它，或该模型暂未上线。以接口返回为准。</p>
+
+<p><b>Q：额度怎么充？</b><br>
+在管理台「钱包」页兑换，到账即刻生效。额度属于<b>账户</b>，不属于单个令牌，同一账户下的令牌共用一份余额。</p>
+
+<p><b>Q：请求超时怎么办？</b><br>
+长文本或推理类模型建议把客户端超时设到 300 秒以上，并优先使用流式输出，避免长时间无响应被中间层断开。</p>
+
+<p><b>Q：文档里没写的功能怎么办？</b><br>
+只要符合 OpenAI 标准协议的参数（如 <code>temperature</code>、<code>top_p</code>、<code>tools</code>、<code>response_format</code>）都会正常透传。遇到异常可以把请求体和返回内容发给我们排查。</p>
+
+<footer>
+  hymaoai · 低价大模型聚合平台 &nbsp;|&nbsp; 问题反馈：alexchain188@gmail.com
+</footer>
+
+</main>
+
+<script>
+document.querySelectorAll('pre').forEach(function (pre) {
+  var btn = document.createElement('button');
+  btn.className = 'copy';
+  btn.type = 'button';
+  btn.textContent = '复制';
+  btn.addEventListener('click', function () {
+    var code = pre.querySelector('code');
+    var text = code ? code.innerText : pre.innerText;
+    var done = function () {
+      btn.textContent = '已复制';
+      setTimeout(function () { btn.textContent = '复制'; }, 1500);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done, done);
+    } else {
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); } catch (e) {}
+      document.body.removeChild(ta);
+      done();
+    }
+  });
+  pre.appendChild(btn);
+});
+</script>
+
+</body>
+</html>
