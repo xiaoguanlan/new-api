@@ -17,12 +17,13 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import type { ColumnDef } from '@tanstack/react-table'
-import { GitBranch, Sparkles, KeyRound } from 'lucide-react'
+import { Download, GitBranch, Sparkles, KeyRound } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { CopyButton } from '@/components/copy-button'
 import { GroupBadge } from '@/components/group-badge'
+import { Button } from '@/components/ui/button'
 import { StatusBadge, type StatusBadgeProps } from '@/components/status-badge'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import {
@@ -76,7 +77,7 @@ import {
 import type { LogOtherData } from '../../types'
 import { DetailsDialog } from '../dialogs/details-dialog'
 import { LogCostDisplay } from '../log-cost-display'
-import { hasLogMedia, logMediaEntries } from '../../lib/log-media'
+import { hasLogMedia, logMediaDownloadUrl, logMediaEntries } from '../../lib/log-media'
 import { ModelBadge } from '../model-badge'
 import { TimingMetricsCell, StreamTpsCell } from '../timing-metrics-cell'
 import { useUsageLogsContext } from '../usage-logs-provider'
@@ -733,13 +734,25 @@ export function useCommonLogsColumns(
                 className='size-6'
                 iconClassName='size-3.5'
               />
+              <Button
+                variant='ghost'
+                size='icon'
+                className='size-6'
+                nativeButton={false}
+                aria-label={t('Download')}
+                render={
+                  <a href={logMediaDownloadUrl(firstUrl)} download />
+                }
+              >
+                <Download className='size-3.5' />
+              </Button>
             </div>
           )
         },
         enableSorting: false,
-        size: 90,
-        minSize: 80,
-        maxSize: 120,
+        size: 110,
+        minSize: 95,
+        maxSize: 140,
         meta: { label: t('Media') },
       },
       {

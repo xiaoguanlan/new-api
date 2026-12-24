@@ -536,6 +536,19 @@ func ResolveMediaCacheForTask(taskID, artifactKey string) (*model.MediaCacheItem
 	return item, abs, true
 }
 
+// MediaContentSecurityPolicy returns a CSP compatible with direct browser
+// playback. Browsers wrap direct video/audio responses in a media document, so
+// "sandbox; default-src 'none'" blocks the media element itself and leaves a
+// player that cannot start. Allow same-origin media for those responses while
+// keeping the stricter sandbox for images and other files.
+func MediaContentSecurityPolicy(contentType string) string {
+	mimeType := strings.ToLower(strings.TrimSpace(strings.Split(contentType, ";")[0]))
+	if strings.HasPrefix(mimeType, "video/") || strings.HasPrefix(mimeType, "audio/") {
+		return "default-src 'self'; media-src 'self'"
+	}
+	return "sandbox; default-src 'none'"
+}
+
 // ServeMediaCacheItem writes a cached file with range and cache headers.
 func ServeMediaCacheItem(c *gin.Context, item *model.MediaCacheItem) error {
 	if item == nil {
@@ -559,7 +572,7 @@ func ServeMediaCacheItem(c *gin.Context, item *model.MediaCacheItem) error {
 		header.Set("Content-Type", item.MimeType)
 	}
 	header.Set("Cache-Control", "private, max-age=300")
-	header.Set("Content-Security-Policy", "sandbox; default-src 'none'")
+	header.Set("Content-Security-Policy", MediaContentSecurityPolicy(item.MimeType))
 	header.Set("Referrer-Policy", "no-referrer")
 	header.Set("X-Content-Type-Options", "nosniff")
 	http.ServeContent(c.Writer, c.Request, filepath.Base(abs), info.ModTime(), file)
@@ -658,7 +671,11 @@ func ProxyMediaCacheRequest(c *gin.Context, item *model.MediaCacheItem) bool {
 			c.Writer.Header().Add(name, v)
 		}
 	}
-	c.Writer.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'")
+	cspContentType := item.MimeType
+	if strings.TrimSpace(cspContentType) == "" {
+		cspContentType = c.Writer.Header().Get("Content-Type")
+	}
+	c.Writer.Header().Set("Content-Security-Policy", MediaContentSecurityPolicy(cspContentType))
 	c.Writer.Header().Set("Referrer-Policy", "no-referrer")
 	c.Writer.Header().Set("X-Content-Type-Options", "nosniff")
 	c.Writer.WriteHeader(resp.StatusCode)

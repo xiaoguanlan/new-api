@@ -3,9 +3,11 @@ package controller
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -34,6 +36,13 @@ func MediaCacheContent(c *gin.Context) {
 	if err != nil || item == nil {
 		writeMediaCacheNotFound(c)
 		return
+	}
+	if strings.TrimSpace(c.Query("download")) == "1" {
+		ext := strings.ToLower(filepath.Ext(item.FilePath))
+		if ext == "" || len(ext) > 10 {
+			ext = ".bin"
+		}
+		c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=\"media-%d%s\"", item.Id, ext))
 	}
 	if service.ProxyMediaCacheRequest(c, item) {
 		return

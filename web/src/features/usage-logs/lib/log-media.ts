@@ -63,6 +63,15 @@ function mediaTypeFromUrl(url: string): string {
   return 'image'
 }
 
+export function logMediaDownloadUrl(url: string): string {
+  if (!url) return url
+  const hashIndex = url.indexOf('#')
+  const base = hashIndex >= 0 ? url.slice(0, hashIndex) : url
+  const hash = hashIndex >= 0 ? url.slice(hashIndex) : ''
+  const separator = base.includes('?') ? '&' : '?'
+  return `${base}${separator}download=1${hash}`
+}
+
 export function logMediaEntries(other: LogOtherData | null): LogMediaEntry[] {
   if (!other) return []
   if (other.media_items?.length) {

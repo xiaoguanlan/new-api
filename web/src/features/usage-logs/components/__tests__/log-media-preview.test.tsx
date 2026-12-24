@@ -100,6 +100,12 @@ describe('log media preview', () => {
     expect(link).toHaveAttribute('target', '_blank')
     expect(screen.getByRole('button', { name: 'Copy Link' })).toBeVisible()
     expect(
+      screen.getByRole('button', { name: 'Download' })
+    ).toHaveAttribute('href', '/api/media/1?access=token&download=1')
+    expect(screen.getByRole('button', { name: 'Download' })).toHaveAttribute(
+      'download'
+    )
+    expect(
       screen.getByRole('button', { name: 'Open in new tab' })
     ).toHaveAttribute('href', '/api/media/1?access=token')
   })

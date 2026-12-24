@@ -18,7 +18,11 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { describe, expect, test } from 'vitest'
 
-import { hasLogMedia, logMediaEntries } from '../log-media'
+import {
+  hasLogMedia,
+  logMediaDownloadUrl,
+  logMediaEntries,
+} from '../log-media'
 
 describe('log media entries', () => {
   test('uses cached items with their media type over legacy url lists', () => {
@@ -72,5 +76,14 @@ describe('log media entries', () => {
     expect(hasLogMedia(null)).toBe(false)
     expect(hasLogMedia({ is_task: true })).toBe(false)
     expect(hasLogMedia({ media_urls: [], media_items: [] })).toBe(false)
+  })
+
+  test('builds download URLs with the download flag', () => {
+    expect(logMediaDownloadUrl('/api/media/1?access=token')).toBe(
+      '/api/media/1?access=token&download=1'
+    )
+    expect(logMediaDownloadUrl('/api/media/1#preview')).toBe(
+      '/api/media/1?download=1#preview'
+    )
   })
 })

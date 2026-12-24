@@ -16,13 +16,16 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { ExternalLink } from 'lucide-react'
+import { Download, ExternalLink } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { CopyButton } from '@/components/copy-button'
 import { Button } from '@/components/ui/button'
 
-import { logMediaEntries } from '../lib/log-media'
+import {
+  logMediaDownloadUrl,
+  logMediaEntries,
+} from '../lib/log-media'
 import type { LogOtherData } from '../types'
 
 function LogMediaLink(props: { url: string }) {
@@ -45,6 +48,18 @@ function LogMediaLink(props: { url: string }) {
         aria-label={t('Copy Link')}
         className='size-6'
       />
+      <Button
+        variant='ghost'
+        size='icon'
+        className='size-6'
+        nativeButton={false}
+        aria-label={t('Download')}
+        render={
+          <a href={logMediaDownloadUrl(props.url)} download />
+        }
+      >
+        <Download className='size-3.5' />
+      </Button>
       <Button
         variant='ghost'
         size='icon'

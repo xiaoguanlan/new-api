@@ -68,5 +68,12 @@ func TestMediaRouteIsExcludedFromGzip(t *testing.T) {
 	assert.Empty(t, recorder.Header().Get("Content-Encoding"))
 	assert.Equal(t, "bytes 0-3/16", recorder.Header().Get("Content-Range"))
 	assert.Equal(t, "video/mp4", recorder.Header().Get("Content-Type"))
+	assert.Equal(t, "default-src 'self'; media-src 'self'", recorder.Header().Get("Content-Security-Policy"))
 	assert.Equal(t, "0123", recorder.Body.String())
+
+	downloadRequest := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/media/%d?access=%s&download=1", item.Id, access), nil)
+	downloadRecorder := httptest.NewRecorder()
+	engine.ServeHTTP(downloadRecorder, downloadRequest)
+	require.Equal(t, http.StatusOK, downloadRecorder.Code)
+	assert.Equal(t, fmt.Sprintf("attachment; filename=\"media-%d.mp4\"", item.Id), downloadRecorder.Header().Get("Content-Disposition"))
 }

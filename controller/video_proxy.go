@@ -565,7 +565,7 @@ func copyTaskMediaResponseHeaders(destination, source http.Header) {
 
 func setTaskMediaResponseSecurityHeaders(header http.Header) {
 	header.Set("Cache-Control", "private, no-store")
-	header.Set("Content-Security-Policy", "sandbox; default-src 'none'")
+	header.Set("Content-Security-Policy", service.MediaContentSecurityPolicy(header.Get("Content-Type")))
 	header.Set("Referrer-Policy", "no-referrer")
 	header.Set("X-Content-Type-Options", "nosniff")
 }
