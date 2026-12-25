@@ -16,13 +16,13 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, test } from 'vitest'
 
 import { LogMediaPreview } from '../log-media-preview'
 
 describe('log media preview', () => {
-  test('renders cached task media items as links without a player', () => {
+  test('renders cached task media items as buttons without a player', () => {
     const { container } = render(
       <LogMediaPreview
         other={{
@@ -47,18 +47,19 @@ describe('log media preview', () => {
     expect(container.querySelector('video')).toBeNull()
     expect(container.querySelector('audio')).toBeNull()
     expect(container.querySelector('img')).toBeNull()
+    expect(container.querySelector('a[target="_blank"]')).toBeNull()
     expect(
-      screen.getByRole('link', { name: '/api/media/1?access=token' })
-    ).toHaveAttribute('href', '/api/media/1?access=token')
+      screen.getByRole('button', { name: '/api/media/1?access=token' })
+    ).toBeVisible()
     expect(
-      screen.getByRole('link', {
+      screen.getByRole('button', {
         name: 'https://gateway.example/api/media/2?access=token',
       })
-    ).toHaveAttribute('href', 'https://gateway.example/api/media/2?access=token')
+    ).toBeVisible()
   })
 
-  test('renders generated media URLs from media_urls as links', () => {
-    const { container } = render(
+  test('renders generated media URLs from media_urls as buttons', () => {
+    render(
       <LogMediaPreview
         other={{
           media_urls: [
@@ -69,9 +70,18 @@ describe('log media preview', () => {
       />
     )
 
-    expect(screen.getAllByRole('link')).toHaveLength(2)
-    expect(container.querySelectorAll('img')).toHaveLength(0)
-    expect(container.querySelector('video')).toBeNull()
+    expect(
+      screen.getByRole('button', {
+        name: 'https://gateway.example/api/media/3?access=token',
+      })
+    ).toBeVisible()
+    expect(
+      screen.getByRole('button', {
+        name: 'https://gateway.example/api/media/4?access=token',
+      })
+    ).toBeVisible()
+    expect(document.querySelector('img')).toBeNull()
+    expect(document.querySelector('video')).toBeNull()
   })
 
   test('renders nothing when no cached media is attached', () => {
@@ -79,7 +89,7 @@ describe('log media preview', () => {
     expect(container.firstChild).toBeNull()
   })
 
-  test('shows the media link with copy and open controls', () => {
+  test('shows the media URL with copy and download controls', () => {
     render(
       <LogMediaPreview
         other={{
@@ -95,18 +105,88 @@ describe('log media preview', () => {
       />
     )
 
-    const link = screen.getByRole('link', { name: '/api/media/1?access=token' })
-    expect(link.getAttribute('href')).toBe('/api/media/1?access=token')
-    expect(link).toHaveAttribute('target', '_blank')
     expect(screen.getByRole('button', { name: 'Copy Link' })).toBeVisible()
-    expect(
-      screen.getByRole('button', { name: 'Download' })
-    ).toHaveAttribute('href', '/api/media/1?access=token&download=1')
+    expect(screen.getByRole('button', { name: 'Download' })).toHaveAttribute(
+      'href',
+      '/api/media/1?access=token&download=1'
+    )
     expect(screen.getByRole('button', { name: 'Download' })).toHaveAttribute(
       'download'
     )
-    expect(
-      screen.getByRole('button', { name: 'Open in new tab' })
-    ).toHaveAttribute('href', '/api/media/1?access=token')
+    expect(screen.queryByRole('button', { name: 'Open in new tab' })).toBeNull()
   })
+
+  test('opens images in a dialog with zoom and download controls', () => {
+    render(
+      <LogMediaPreview
+        other={{
+          media_items: [
+            {
+              id: 1,
+              type: 'image',
+              mime_type: 'image/png',
+              url: '/api/media/1?access=token',
+            },
+          ],
+        }}
+      />
+    )
+
+    fireEvent.click(
+      screen.getByRole('button', { name: '/api/media/1?access=token' })
+    )
+    const dialog = screen.getByRole('dialog')
+    expect(within(dialog).getByText('Image Preview')).toBeVisible()
+    const image = dialog.querySelector('img')
+    expect(image).toHaveAttribute('src', '/api/media/1?access=token')
+    expect(within(dialog).getByText('100%')).toBeVisible()
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Zoom in' }))
+    expect(within(dialog).getByText('125%')).toBeVisible()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Zoom out' }))
+    expect(within(dialog).getByText('100%')).toBeVisible()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Zoom in' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Reset zoom' }))
+    expect(within(dialog).getByText('100%')).toBeVisible()
+
+    const download = within(dialog).getByRole('button', { name: 'Download' })
+    expect(download).toHaveAttribute(
+      'href',
+      '/api/media/1?access=token&download=1'
+    )
+    expect(download).toHaveAttribute('download')
+  })
+
+  test.each([
+    { type: 'video', url: '/api/media/video?access=token', tag: 'video' },
+    { type: 'audio', url: '/api/media/audio?access=token', tag: 'audio' },
+  ])(
+    'opens $type media in a dialog with playback controls',
+    ({ type, url, tag }) => {
+      render(
+        <LogMediaPreview
+          other={{
+            media_items: [
+              {
+                id: 1,
+                type,
+                mime_type: `${type}/mp4`,
+                url,
+              },
+            ],
+          }}
+        />
+      )
+
+      fireEvent.click(screen.getByRole('button', { name: url }))
+      const dialog = screen.getByRole('dialog')
+      const player = dialog.querySelector(tag)
+      expect(player).not.toBeNull()
+      expect(player).toHaveAttribute('src', url)
+      expect(player).toHaveAttribute('controls')
+      expect(
+        within(dialog).queryByRole('button', { name: 'Zoom in' })
+      ).toBeNull()
+    }
+  )
 })

@@ -5,6 +5,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -37,10 +38,11 @@ const (
 )
 
 var (
-	ErrMediaCacheDisabled = errors.New("media cache is disabled")
-	mediaCacheKeyPattern  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._~-]{0,127}$`)
-	mediaCacheMu          sync.Mutex
-	mediaCacheCleanupOnce sync.Once
+	ErrMediaCacheDisabled     = errors.New("media cache is disabled")
+	mediaCacheKeyPattern      = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._~-]{0,127}$`)
+	mediaCacheFileHashPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	mediaCacheMu              sync.Mutex
+	mediaCacheCleanupOnce     sync.Once
 )
 
 // MediaCacheItemInfo is the public description attached to logs and responses.
@@ -194,9 +196,15 @@ func VerifyMediaCacheAccess(access string, itemId int) bool {
 	return hmac.Equal(sig, mac.Sum(nil))
 }
 
-// BuildMediaCacheContentURL returns a capability URL for a cached media item.
-func BuildMediaCacheContentURL(itemId int) (string, error) {
-	if itemId <= 0 {
+// BuildMediaCacheContentURL returns a capability URL for a cached media item,
+// addressed by its content hash (falling back to the numeric id for legacy
+// rows whose file is not available locally).
+func BuildMediaCacheContentURL(item *model.MediaCacheItem) (string, error) {
+	if item == nil || item.Id <= 0 {
+		return "", ErrTaskArtifactAccessInvalid
+	}
+	ref := MediaCacheItemRef(item)
+	if ref == "" {
 		return "", ErrTaskArtifactAccessInvalid
 	}
 	baseAddress := strings.TrimSpace(system_setting.TaskPublicAddress)
@@ -207,15 +215,74 @@ func BuildMediaCacheContentURL(itemId int) (string, error) {
 	if err != nil || baseURL.Host == "" {
 		return "", ErrTaskArtifactAccessInvalid
 	}
-	access, err := IssueMediaCacheAccess(itemId)
+	access, err := IssueMediaCacheAccess(item.Id)
 	if err != nil {
 		return "", err
 	}
-	baseURL.Path = strings.TrimRight(baseURL.Path, "/") + fmt.Sprintf("%s%d", mediaCacheItemRoutePrefix, itemId)
+	baseURL.Path = strings.TrimRight(baseURL.Path, "/") + mediaCacheItemRoutePrefix + url.PathEscape(ref)
 	query := baseURL.Query()
 	query.Set(MediaCacheAccessQueryParameter, access)
 	baseURL.RawQuery = query.Encode()
 	return baseURL.String(), nil
+}
+
+// IsMediaCacheFileHash reports whether value is a lowercase SHA-256 hex digest.
+func IsMediaCacheFileHash(value string) bool {
+	return mediaCacheFileHashPattern.MatchString(strings.TrimSpace(value))
+}
+
+func normalizeMediaCacheFileHash(value string) string {
+	hash := strings.ToLower(strings.TrimSpace(value))
+	if !mediaCacheFileHashPattern.MatchString(hash) {
+		return ""
+	}
+	return hash
+}
+
+// MediaCacheItemRef is the public path identifier for a cached item: the
+// lowercase SHA-256 hex digest of its content. Legacy rows without a stored
+// hash are backfilled from the local file when available, and fall back to the
+// numeric item id otherwise.
+func MediaCacheItemRef(item *model.MediaCacheItem) string {
+	if item == nil || item.Id <= 0 {
+		return ""
+	}
+	if hash := normalizeMediaCacheFileHash(item.FileHash); hash != "" {
+		return hash
+	}
+	if hash := backfillMediaCacheFileHash(item); hash != "" {
+		return hash
+	}
+	return strconv.Itoa(item.Id)
+}
+
+func backfillMediaCacheFileHash(item *model.MediaCacheItem) string {
+	abs, err := resolveMediaCacheAbsolutePath(item.FilePath)
+	if err != nil {
+		return ""
+	}
+	file, err := os.Open(abs)
+	if err != nil {
+		return ""
+	}
+	defer file.Close()
+	hash, err := hashMediaCacheContent(file)
+	if err != nil {
+		return ""
+	}
+	if err := model.UpdateMediaCacheItemFileHash(item.Id, hash); err != nil {
+		return ""
+	}
+	item.FileHash = hash
+	return hash
+}
+
+func hashMediaCacheContent(reader io.Reader) (string, error) {
+	hasher := sha256.New()
+	if _, err := io.Copy(hasher, reader); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(hasher.Sum(nil)), nil
 }
 
 // MediaCacheItemURL builds the access URL for logs; empty when it cannot be built.
@@ -223,7 +290,7 @@ func MediaCacheItemURL(item *model.MediaCacheItem) string {
 	if item == nil || item.Id <= 0 {
 		return ""
 	}
-	u, err := BuildMediaCacheContentURL(item.Id)
+	u, err := BuildMediaCacheContentURL(item)
 	if err != nil {
 		return ""
 	}
@@ -337,7 +404,11 @@ func mediaCacheLogURL(item *model.MediaCacheItem) string {
 	if err != nil {
 		return ""
 	}
-	return fmt.Sprintf("%s%d?%s=%s", mediaCacheItemRoutePrefix, item.Id, MediaCacheAccessQueryParameter, url.QueryEscape(access))
+	ref := MediaCacheItemRef(item)
+	if ref == "" {
+		return ""
+	}
+	return fmt.Sprintf("%s%s?%s=%s", mediaCacheItemRoutePrefix, url.PathEscape(ref), MediaCacheAccessQueryParameter, url.QueryEscape(access))
 }
 
 func mediaCacheHasPublicBaseAddress() bool {
@@ -419,7 +490,8 @@ func SaveMediaCacheItemStream(ctx context.Context, userId int, taskID, artifactK
 		return nil, err
 	}
 	tmpPath := tmp.Name()
-	written, copyErr := io.Copy(tmp, io.LimitReader(reader, maxSize+1))
+	hasher := sha256.New()
+	written, copyErr := io.Copy(tmp, io.TeeReader(io.LimitReader(reader, maxSize+1), hasher))
 	closeErr := tmp.Close()
 	if copyErr != nil || closeErr != nil || written <= 0 || written > maxSize {
 		_ = os.Remove(tmpPath)
@@ -451,6 +523,7 @@ func SaveMediaCacheItemStream(ctx context.Context, userId int, taskID, artifactK
 		Source:      source,
 		MediaType:   mediaType,
 		MimeType:    mimeType,
+		FileHash:    hex.EncodeToString(hasher.Sum(nil)),
 		FilePath:    relative,
 		SizeBytes:   written,
 		NodeName:    common.NodeName,
@@ -647,7 +720,11 @@ func ProxyMediaCacheRequest(c *gin.Context, item *model.MediaCacheItem) bool {
 	if err != nil {
 		return false
 	}
-	target := fmt.Sprintf("%s/api/media/internal/%d?access=%s", address, item.Id, url.QueryEscape(access))
+	ref := MediaCacheItemRef(item)
+	if ref == "" {
+		return false
+	}
+	target := fmt.Sprintf("%s/api/media/internal/%s?access=%s", address, url.PathEscape(ref), url.QueryEscape(access))
 	req, err := http.NewRequestWithContext(c.Request.Context(), c.Request.Method, target, nil)
 	if err != nil {
 		return false

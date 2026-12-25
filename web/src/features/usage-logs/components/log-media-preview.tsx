@@ -16,7 +16,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Download, ExternalLink } from 'lucide-react'
+import { Download } from 'lucide-react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { CopyButton } from '@/components/copy-button'
@@ -25,24 +26,28 @@ import { Button } from '@/components/ui/button'
 import {
   logMediaDownloadUrl,
   logMediaEntries,
+  type LogMediaEntry,
 } from '../lib/log-media'
 import type { LogOtherData } from '../types'
+import { MediaViewerDialog } from './dialogs/media-viewer-dialog'
 
-function LogMediaLink(props: { url: string }) {
+function LogMediaRow(props: {
+  entry: LogMediaEntry
+  onView: (entry: LogMediaEntry) => void
+}) {
   const { t } = useTranslation()
   return (
     <div className='bg-muted/40 flex min-w-0 items-center gap-1 rounded-md px-2 py-1'>
-      <a
-        href={props.url}
-        target='_blank'
-        rel='noopener noreferrer'
-        className='text-primary min-w-0 flex-1 truncate font-mono text-[11px] hover:underline'
-        title={props.url}
+      <button
+        type='button'
+        className='text-primary min-w-0 flex-1 truncate text-left font-mono text-[11px] hover:underline'
+        title={props.entry.url}
+        onClick={() => props.onView(props.entry)}
       >
-        {props.url}
-      </a>
+        {props.entry.url}
+      </button>
       <CopyButton
-        value={props.url}
+        value={props.entry.url}
         size='icon'
         tooltip={t('Copy Link')}
         aria-label={t('Copy Link')}
@@ -54,23 +59,9 @@ function LogMediaLink(props: { url: string }) {
         className='size-6'
         nativeButton={false}
         aria-label={t('Download')}
-        render={
-          <a href={logMediaDownloadUrl(props.url)} download />
-        }
+        render={<a href={logMediaDownloadUrl(props.entry.url)} download />}
       >
         <Download className='size-3.5' />
-      </Button>
-      <Button
-        variant='ghost'
-        size='icon'
-        className='size-6'
-        nativeButton={false}
-        aria-label={t('Open in new tab')}
-        render={
-          <a href={props.url} target='_blank' rel='noopener noreferrer' />
-        }
-      >
-        <ExternalLink className='size-3.5' />
       </Button>
     </div>
   )
@@ -78,13 +69,21 @@ function LogMediaLink(props: { url: string }) {
 
 export function LogMediaPreview(props: { other: LogOtherData | null }) {
   const entries = logMediaEntries(props.other)
+  const [viewerEntry, setViewerEntry] = useState<LogMediaEntry | null>(null)
   if (entries.length === 0) return null
 
   return (
     <div className='min-w-0 space-y-2'>
       {entries.map((entry) => (
-        <LogMediaLink key={entry.key} url={entry.url} />
+        <LogMediaRow key={entry.key} entry={entry} onView={setViewerEntry} />
       ))}
+      <MediaViewerDialog
+        open={viewerEntry !== null}
+        onOpenChange={(open) => {
+          if (!open) setViewerEntry(null)
+        }}
+        entry={viewerEntry}
+      />
     </div>
   )
 }

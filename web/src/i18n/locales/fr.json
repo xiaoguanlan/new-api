@@ -7430,6 +7430,11 @@
     "Failed to load invited users": "Failed to load invited users",
     "Event period: No limit": "Event period: No limit",
     "When an invited user registers, you can receive {{quota}} as a registration reward.": "When an invited user registers, you can receive {{quota}} as a registration reward.",
-    "When an invited user registers, they can receive {{quota}} as a registration reward.": "When an invited user registers, they can receive {{quota}} as a registration reward."
+    "When an invited user registers, they can receive {{quota}} as a registration reward.": "When an invited user registers, they can receive {{quota}} as a registration reward.",
+    "Media Preview": "Aperçu du média",
+    "Video Preview": "Aperçu de la vidéo",
+    "Zoom in": "Zoom avant",
+    "Zoom out": "Zoom arrière",
+    "Reset zoom": "Réinitialiser le zoom"
   }
 }

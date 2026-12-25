@@ -23,6 +23,7 @@ type MediaCacheItem struct {
 	Source      string `json:"source" gorm:"type:varchar(32);index"`
 	MediaType   string `json:"media_type" gorm:"type:varchar(16);index"`
 	MimeType    string `json:"mime_type" gorm:"type:varchar(128)"`
+	FileHash    string `json:"file_hash" gorm:"type:varchar(64);index"`
 	FilePath    string `json:"file_path" gorm:"type:varchar(512)"`
 	SizeBytes   int64  `json:"size_bytes"`
 	NodeName    string `json:"node_name" gorm:"type:varchar(128);index"`
@@ -50,6 +51,15 @@ func GetMediaCacheItemById(id int) (*MediaCacheItem, error) {
 	return &item, nil
 }
 
+func GetMediaCacheItemsByFileHash(fileHash string) ([]*MediaCacheItem, error) {
+	if fileHash == "" {
+		return nil, nil
+	}
+	var items []*MediaCacheItem
+	err := DB.Where("file_hash = ?", fileHash).Order("id asc").Find(&items).Error
+	return items, err
+}
+
 func CreateMediaCacheItem(item *MediaCacheItem) error {
 	if item.CreatedAt == 0 {
 		item.CreatedAt = common.GetTimestamp()
@@ -59,6 +69,10 @@ func CreateMediaCacheItem(item *MediaCacheItem) error {
 
 func UpdateMediaCacheItem(item *MediaCacheItem) error {
 	return DB.Save(item).Error
+}
+
+func UpdateMediaCacheItemFileHash(id int, fileHash string) error {
+	return DB.Model(&MediaCacheItem{}).Where("id = ?", id).Update("file_hash", fileHash).Error
 }
 
 func DeleteMediaCacheItemsByTask(taskId string) error {

@@ -2,6 +2,7 @@ package service
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -42,6 +43,7 @@ func TestMediaCacheSaveResolveServeAndEvict(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, item)
 	assert.Equal(t, "video", item.MediaType)
+	assert.Equal(t, fmt.Sprintf("%x", sha256.Sum256([]byte("0123456789"))), item.FileHash)
 	assert.FileExists(t, filepath.Join(dir, item.FilePath))
 
 	resolved, abs, ok := ResolveMediaCacheForTask("task-a", "video")
@@ -75,6 +77,21 @@ func TestMediaCacheSaveResolveServeAndEvict(t *testing.T) {
 	c.Request.Header.Set("Range", "bytes=0-3")
 	assert.True(t, VerifyMediaCacheAccess(access, item.Id))
 	assert.False(t, VerifyMediaCacheAccess(access, item.Id+1))
+}
+
+func TestMediaCacheLegacyItemBackfillsFileHash(t *testing.T) {
+	setupMediaCacheTest(t)
+	item, err := SaveMediaCacheBytes(7, "task-legacy", "video", "", model.MediaCacheSourceTaskArtifact, "video", "video/mp4", []byte("legacy-bytes"))
+	require.NoError(t, err)
+	require.NoError(t, model.DB.Model(&model.MediaCacheItem{}).Where("id = ?", item.Id).Update("file_hash", "").Error)
+	item.FileHash = ""
+
+	expectedHash := fmt.Sprintf("%x", sha256.Sum256([]byte("legacy-bytes")))
+	assert.Equal(t, expectedHash, MediaCacheItemRef(item))
+
+	stored, err := model.GetMediaCacheItemById(item.Id)
+	require.NoError(t, err)
+	assert.Equal(t, expectedHash, stored.FileHash)
 }
 
 func TestMediaCacheCleanupExpiresOldItems(t *testing.T) {
@@ -175,7 +192,7 @@ func TestAttachMediaCacheToLogsLinksCachedTaskMedia(t *testing.T) {
 	entry, ok := items[0].(map[string]any)
 	require.True(t, ok)
 	assert.Equal(t, "video", entry["type"])
-	assert.Contains(t, entry["url"], "/api/media/"+fmt.Sprint(item.Id))
+	assert.Contains(t, entry["url"], "/api/media/"+fmt.Sprintf("%x", sha256.Sum256([]byte("video-bytes"))))
 	assert.Equal(t, []any{entry["url"]}, other["media_urls"])
 
 	assert.NotContains(t, logs[1].Other, "media_items", "uncached tasks are left untouched")
@@ -210,5 +227,6 @@ func TestAttachMediaCacheToLogsUsesRelativeURLWithoutPublicAddress(t *testing.T)
 	require.True(t, ok)
 	entryURL, ok := entry["url"].(string)
 	require.True(t, ok)
-	assert.Equal(t, fmt.Sprintf("/api/media/%d?access=", item.Id), entryURL[:len(fmt.Sprintf("/api/media/%d?access=", item.Id))])
+	hash := fmt.Sprintf("%x", sha256.Sum256([]byte("video-bytes")))
+	assert.Equal(t, fmt.Sprintf("/api/media/%s?access=", hash), entryURL[:len(fmt.Sprintf("/api/media/%s?access=", hash))])
 }

@@ -1,6 +1,7 @@
 package router
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -53,12 +54,14 @@ func TestMediaRouteIsExcludedFromGzip(t *testing.T) {
 	item, err := service.SaveMediaCacheBytes(7, "task-gzip", "video", "", model.MediaCacheSourceTaskArtifact, "video", "video/mp4", []byte("0123456789abcdef"))
 	require.NoError(t, err)
 	require.NotNil(t, item)
+	fileHash := fmt.Sprintf("%x", sha256.Sum256([]byte("0123456789abcdef")))
+	require.Equal(t, fileHash, item.FileHash)
 	access, err := service.IssueMediaCacheAccess(item.Id)
 	require.NoError(t, err)
 
 	engine := gin.New()
 	SetApiRouter(engine)
-	request := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/media/%d?access=%s", item.Id, access), nil)
+	request := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/media/%s?access=%s", fileHash, access), nil)
 	request.Header.Set("Accept-Encoding", "gzip")
 	request.Header.Set("Range", "bytes=0-3")
 	recorder := httptest.NewRecorder()
@@ -71,9 +74,20 @@ func TestMediaRouteIsExcludedFromGzip(t *testing.T) {
 	assert.Equal(t, "default-src 'self'; media-src 'self'", recorder.Header().Get("Content-Security-Policy"))
 	assert.Equal(t, "0123", recorder.Body.String())
 
-	downloadRequest := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/media/%d?access=%s&download=1", item.Id, access), nil)
+	downloadRequest := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/media/%s?access=%s&download=1", fileHash, access), nil)
 	downloadRecorder := httptest.NewRecorder()
 	engine.ServeHTTP(downloadRecorder, downloadRequest)
 	require.Equal(t, http.StatusOK, downloadRecorder.Code)
-	assert.Equal(t, fmt.Sprintf("attachment; filename=\"media-%d.mp4\"", item.Id), downloadRecorder.Header().Get("Content-Disposition"))
+	assert.Equal(t, fmt.Sprintf("attachment; filename=\"media-%s.mp4\"", fileHash), downloadRecorder.Header().Get("Content-Disposition"))
+
+	legacyRequest := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/media/%d?access=%s", item.Id, access), nil)
+	legacyRecorder := httptest.NewRecorder()
+	engine.ServeHTTP(legacyRecorder, legacyRequest)
+	require.Equal(t, http.StatusOK, legacyRecorder.Code)
+	assert.Equal(t, "0123456789abcdef", legacyRecorder.Body.String())
+
+	deniedRequest := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/media/%s?access=invalid", fileHash), nil)
+	deniedRecorder := httptest.NewRecorder()
+	engine.ServeHTTP(deniedRecorder, deniedRequest)
+	require.Equal(t, http.StatusNotFound, deniedRecorder.Code)
 }

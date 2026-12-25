@@ -20,20 +20,15 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// MediaCacheContent serves a locally cached media item by capability URL.
+// MediaCacheContent serves a locally cached media item by capability URL. The
+// path segment is the file's SHA-256 hash; numeric item ids remain accepted for
+// URLs issued before hash addressing.
 func MediaCacheContent(c *gin.Context) {
-	itemId, err := parsePositiveInt(c.Param("item_id"))
-	if err != nil {
-		writeMediaCacheNotFound(c)
-		return
-	}
-	access := c.Query(service.MediaCacheAccessQueryParameter)
-	if !service.VerifyMediaCacheAccess(access, itemId) {
-		writeMediaCacheNotFound(c)
-		return
-	}
-	item, err := model.GetMediaCacheItemById(itemId)
-	if err != nil || item == nil {
+	item, ok := resolveMediaCacheItem(
+		c.Param("item_ref"),
+		c.Query(service.MediaCacheAccessQueryParameter),
+	)
+	if !ok {
 		writeMediaCacheNotFound(c)
 		return
 	}
@@ -42,7 +37,11 @@ func MediaCacheContent(c *gin.Context) {
 		if ext == "" || len(ext) > 10 {
 			ext = ".bin"
 		}
-		c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=\"media-%d%s\"", item.Id, ext))
+		name := item.FileHash
+		if name == "" {
+			name = strconv.Itoa(item.Id)
+		}
+		c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=\"media-%s%s\"", name, ext))
 	}
 	if service.ProxyMediaCacheRequest(c, item) {
 		return
@@ -55,24 +54,48 @@ func MediaCacheContent(c *gin.Context) {
 // InternalMediaCacheContent is the node-to-node forwarding endpoint used by
 // ProxyMediaCacheRequest; it authenticates with the same item capability.
 func InternalMediaCacheContent(c *gin.Context) {
-	itemId, err := parsePositiveInt(c.Param("item_id"))
-	if err != nil {
-		writeMediaCacheNotFound(c)
-		return
-	}
-	access := c.Query(service.MediaCacheAccessQueryParameter)
-	if !service.VerifyMediaCacheAccess(access, itemId) {
-		writeMediaCacheNotFound(c)
-		return
-	}
-	item, err := model.GetMediaCacheItemById(itemId)
-	if err != nil || item == nil || item.NodeName != common.NodeName {
+	item, ok := resolveMediaCacheItem(
+		c.Param("item_ref"),
+		c.Query(service.MediaCacheAccessQueryParameter),
+	)
+	if !ok || item.NodeName != common.NodeName {
 		writeMediaCacheNotFound(c)
 		return
 	}
 	if err := service.ServeMediaCacheItem(c, item); err != nil {
 		writeMediaCacheNotFound(c)
 	}
+}
+
+func resolveMediaCacheItem(ref, access string) (*model.MediaCacheItem, bool) {
+	ref = strings.TrimSpace(ref)
+	if id, err := parsePositiveInt(ref); err == nil {
+		if !service.VerifyMediaCacheAccess(access, id) {
+			return nil, false
+		}
+		item, err := model.GetMediaCacheItemById(id)
+		if err != nil || item == nil {
+			return nil, false
+		}
+		return item, true
+	}
+	hash := strings.ToLower(ref)
+	if !service.IsMediaCacheFileHash(hash) {
+		return nil, false
+	}
+	items, err := model.GetMediaCacheItemsByFileHash(hash)
+	if err != nil {
+		return nil, false
+	}
+	for _, item := range items {
+		if item == nil {
+			continue
+		}
+		if service.VerifyMediaCacheAccess(access, item.Id) {
+			return item, true
+		}
+	}
+	return nil, false
 }
 
 func writeMediaCacheNotFound(c *gin.Context) {

@@ -23,9 +23,9 @@ import { useTranslation } from 'react-i18next'
 
 import { CopyButton } from '@/components/copy-button'
 import { GroupBadge } from '@/components/group-badge'
-import { Button } from '@/components/ui/button'
 import { StatusBadge, type StatusBadgeProps } from '@/components/status-badge'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
+import { Button } from '@/components/ui/button'
 import {
   Popover,
   PopoverContent,
@@ -69,6 +69,12 @@ import {
   renderLogContent,
 } from '../../lib/format'
 import {
+  hasLogMedia,
+  logMediaDownloadUrl,
+  logMediaEntries,
+  type LogMediaEntry,
+} from '../../lib/log-media'
+import {
   isDisplayableLogType,
   isTimingLogType,
   getLogTypeConfig,
@@ -76,8 +82,8 @@ import {
 } from '../../lib/utils'
 import type { LogOtherData } from '../../types'
 import { DetailsDialog } from '../dialogs/details-dialog'
+import { MediaViewerDialog } from '../dialogs/media-viewer-dialog'
 import { LogCostDisplay } from '../log-cost-display'
-import { hasLogMedia, logMediaDownloadUrl, logMediaEntries } from '../../lib/log-media'
 import { ModelBadge } from '../model-badge'
 import { TimingMetricsCell, StreamTpsCell } from '../timing-metrics-cell'
 import { useUsageLogsContext } from '../usage-logs-provider'
@@ -707,46 +713,56 @@ export function useCommonLogsColumns(
         accessorFn: (row) => hasLogMedia(parseLogOther(row.other)),
         cell: function MediaCell({ row }) {
           const log = row.original
+          const [viewerEntry, setViewerEntry] = useState<LogMediaEntry | null>(
+            null
+          )
           if (!isDisplayableLogType(log.type)) return null
           const other = parseLogOther(log.other)
           if (!hasLogMedia(other)) {
             return <span className='text-muted-foreground/60 text-xs'>-</span>
           }
-          const firstUrl =
-            logMediaEntries(other).find((entry) => entry.url)?.url ?? ''
-          if (!firstUrl) return null
+          const firstEntry = logMediaEntries(other).find((entry) => entry.url)
+          if (!firstEntry) return null
           return (
-            <div className='flex items-center gap-1'>
-              <a
-                href={firstUrl}
-                target='_blank'
-                rel='noopener noreferrer'
-                className='text-foreground text-xs font-medium hover:underline'
-                title={firstUrl}
-              >
-                {t('View')}
-              </a>
-              <CopyButton
-                value={firstUrl}
-                size='icon'
-                tooltip={t('Copy Link')}
-                aria-label={t('Copy Link')}
-                className='size-6'
-                iconClassName='size-3.5'
+            <>
+              <div className='flex items-center gap-1'>
+                <button
+                  type='button'
+                  className='text-foreground text-xs font-medium hover:underline'
+                  title={firstEntry.url}
+                  onClick={() => setViewerEntry(firstEntry)}
+                >
+                  {t('View')}
+                </button>
+                <CopyButton
+                  value={firstEntry.url}
+                  size='icon'
+                  tooltip={t('Copy Link')}
+                  aria-label={t('Copy Link')}
+                  className='size-6'
+                  iconClassName='size-3.5'
+                />
+                <Button
+                  variant='ghost'
+                  size='icon'
+                  className='size-6'
+                  nativeButton={false}
+                  aria-label={t('Download')}
+                  render={
+                    <a href={logMediaDownloadUrl(firstEntry.url)} download />
+                  }
+                >
+                  <Download className='size-3.5' />
+                </Button>
+              </div>
+              <MediaViewerDialog
+                open={viewerEntry !== null}
+                onOpenChange={(open) => {
+                  if (!open) setViewerEntry(null)
+                }}
+                entry={viewerEntry}
               />
-              <Button
-                variant='ghost'
-                size='icon'
-                className='size-6'
-                nativeButton={false}
-                aria-label={t('Download')}
-                render={
-                  <a href={logMediaDownloadUrl(firstUrl)} download />
-                }
-              >
-                <Download className='size-3.5' />
-              </Button>
-            </div>
+            </>
           )
         },
         enableSorting: false,

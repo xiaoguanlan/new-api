@@ -108,9 +108,9 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"DELETE /api/user/oauth/bindings/:provider_id": accessTokenScopeRule("account_security:write"),
 
 	// router/api-router.go: /api/media (capability-authenticated cached media)
-	"GET /api/media/internal/:item_id": accessTokenAnyRule,
-	"GET /api/media/:item_id":          accessTokenAnyRule,
-	"HEAD /api/media/:item_id":         accessTokenAnyRule,
+	"GET /api/media/internal/:item_ref": accessTokenAnyRule,
+	"GET /api/media/:item_ref":          accessTokenAnyRule,
+	"HEAD /api/media/:item_ref":         accessTokenAnyRule,
 
 	// router/api-router.go: /api/user (admin)
 	"GET /api/user/":                                   accessTokenScopeRule("user:read"),

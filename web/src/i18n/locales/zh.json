@@ -7430,6 +7430,11 @@
     "Failed to load invited users": "加载邀请记录失败",
     "Event period: No limit": "活动时间：不限",
     "When an invited user registers, you can receive {{quota}} as a registration reward.": "被邀请用户注册后，您可获得 {{quota}} 的注册奖励。",
-    "When an invited user registers, they can receive {{quota}} as a registration reward.": "被邀请用户注册后，可获得 {{quota}} 的注册奖励。"
+    "When an invited user registers, they can receive {{quota}} as a registration reward.": "被邀请用户注册后，可获得 {{quota}} 的注册奖励。",
+    "Media Preview": "媒体预览",
+    "Video Preview": "视频预览",
+    "Zoom in": "放大",
+    "Zoom out": "缩小",
+    "Reset zoom": "重置缩放"
   }
 }

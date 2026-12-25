@@ -98,9 +98,9 @@ func SetApiRouter(router *gin.Engine) {
 
 			mediaRoute := apiRouter.Group("/media")
 			{
-				mediaRoute.GET("/internal/:item_id", controller.InternalMediaCacheContent)
-				mediaRoute.GET("/:item_id", controller.MediaCacheContent)
-				mediaRoute.HEAD("/:item_id", controller.MediaCacheContent)
+				mediaRoute.GET("/internal/:item_ref", controller.InternalMediaCacheContent)
+				mediaRoute.GET("/:item_ref", controller.MediaCacheContent)
+				mediaRoute.HEAD("/:item_ref", controller.MediaCacheContent)
 			}
 
 			selfRoute := userRoute.Group("/")

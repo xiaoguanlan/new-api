@@ -7430,6 +7430,11 @@
     "Failed to load invited users": "Failed to load invited users",
     "Event period: No limit": "Event period: No limit",
     "When an invited user registers, you can receive {{quota}} as a registration reward.": "When an invited user registers, you can receive {{quota}} as a registration reward.",
-    "When an invited user registers, they can receive {{quota}} as a registration reward.": "When an invited user registers, they can receive {{quota}} as a registration reward."
+    "When an invited user registers, they can receive {{quota}} as a registration reward.": "When an invited user registers, they can receive {{quota}} as a registration reward.",
+    "Media Preview": "Xem trước phương tiện",
+    "Video Preview": "Xem trước video",
+    "Zoom in": "Phóng to",
+    "Zoom out": "Thu nhỏ",
+    "Reset zoom": "Đặt lại thu phóng"
   }
 }
