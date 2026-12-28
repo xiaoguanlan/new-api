@@ -1,6 +1,7 @@
 package jsplugin
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -133,4 +134,85 @@ func TestRegistryKeepsBaseMetadataWhenStoredSettingsFail(t *testing.T) {
 	assert.NotEmpty(t, registry.SettingsErrors())
 	_, ok := registry.Generation().GetByModel("base-model")
 	assert.True(t, ok, "the base plugin keeps serving traffic")
+}
+
+const settingsDrivenTestPlugin = `
+export const meta = {
+  apiVersion: 1,
+  key: "settings-driven",
+  name: "Settings driven",
+  version: "1.0.0",
+  author: {name: "test"},
+  models: [],
+  fetchMode: "per_task",
+  settings: {
+    fields: {
+      models: {
+        type: "array",
+        item: {type: "object", fields: {
+          name: {type: "string", required: true},
+          upstream: {type: "string", required: true},
+          enabled: {type: "boolean", default: true},
+        }},
+        default: [{name: "default-model", upstream: "up-default", enabled: true}],
+      },
+    },
+  },
+};
+
+const DEFAULT_MODELS = [{name: "default-model", upstream: "up-default", enabled: true}];
+
+export function applySettings(settings) {
+  const models = [];
+  for (const entry of Array.isArray(settings.models) ? settings.models : DEFAULT_MODELS) {
+    if (entry.enabled !== false) models.push(entry.name);
+  }
+  return {models: models};
+}
+
+export function buildSubmitRequest(ctx) { return {url: ctx.baseUrl + "/submit"}; }
+export function parseSubmitResponse(ctx, response) { return {taskId: "t1", taskData: response.body}; }
+export function buildQueryRequest(ctx) { return {url: ctx.baseUrl + "/task/" + ctx.taskId}; }
+export function parseTaskResult(ctx, body) { return {status: "SUCCESS"}; }
+`
+
+func TestSettingsDrivenPluginDeclaresNoModelsOfItsOwn(t *testing.T) {
+	plugin, err := CompilePlugin(settingsDrivenTestPlugin, Options{Key: "settings-driven"})
+	require.NoError(t, err)
+	assert.Empty(t, plugin.Meta.Models)
+
+	withoutApply := strings.Replace(settingsDrivenTestPlugin, "export function applySettings(settings)", "function applySettings(settings)", 1)
+	_, err = CompilePlugin(withoutApply, Options{Key: "settings-driven"})
+	require.Error(t, err, "a plugin without applySettings still has to declare models")
+	assert.Contains(t, err.Error(), "models must contain at least one model")
+
+	noSettings := strings.Replace(settingsDrivenTestPlugin, "  models: [],", `  models: [],`, 1)
+	noSettings = strings.Replace(noSettings, "  settings: {", "  settingsRemoved: {", 1)
+	_, err = CompilePlugin(noSettings, Options{Key: "settings-driven"})
+	require.Error(t, err, "an unknown meta field still fails")
+}
+
+func TestSettingsDrivenPluginPublishesDefaultsWithoutStoredSettings(t *testing.T) {
+	registry := NewRegistry()
+	_, err := registry.Register(settingsDrivenTestPlugin, Options{Key: "settings-driven"})
+	require.NoError(t, err)
+
+	plugin, ok := registry.Generation().GetByModel("default-model")
+	require.True(t, ok, "schema defaults reach the routing generation")
+	assert.Contains(t, plugin.Meta.Models, "default-model")
+
+	require.NoError(t, registry.ResetSettings(map[string]map[string]any{
+		"settings-driven": {"models": []any{map[string]any{"name": "configured-model", "upstream": "up-1"}}},
+	}))
+	_, ok = registry.Generation().GetByModel("configured-model")
+	assert.True(t, ok, "stored settings replace the default catalogue")
+	_, ok = registry.Generation().GetByModel("default-model")
+	assert.False(t, ok, "the defaults are not kept next to a stored catalogue")
+
+	require.NoError(t, registry.ResetSettings(nil))
+	published, ok := registry.Generation().GetByModel("default-model")
+	require.True(t, ok, "clearing settings falls back to the defaults")
+	assert.Contains(t, published.Meta.Models, "default-model")
+	_, ok = registry.Generation().GetByModel("configured-model")
+	assert.False(t, ok)
 }

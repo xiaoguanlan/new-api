@@ -157,6 +157,13 @@ func TestBuiltInResponsesDecodersEchoChannelMappedAlias(t *testing.T) {
 			registry := jsplugin.NewRegistry()
 			plugin, registerErr := registry.RegisterFactory(source, jsplugin.Options{Key: key})
 			require.NoError(t, registerErr)
+			// A settings-driven plugin declares no models of its own; its default
+			// catalogue comes from applying empty settings.
+			if len(plugin.Meta.Models) == 0 {
+				derived, deriveErr := jsplugin.DerivePluginSettings(plugin, nil)
+				require.NoError(t, deriveErr)
+				plugin = derived
+			}
 			require.NotEmpty(t, plugin.Meta.Models)
 
 			alias := "alias-under-test"

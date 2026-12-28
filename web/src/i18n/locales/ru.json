@@ -7454,6 +7454,14 @@
     "Select a bound channel": "Выберите привязанный канал",
     "Stored settings could not be applied: {{error}}": "Сохранённые настройки не удалось применить: {{error}}",
     "Sync upstream models": "Синхронизировать модели вышестоящего сервиса",
-    "Upstream model": "Модель вышестоящего сервиса"
+    "Upstream model": "Модель вышестоящего сервиса",
+    "Standalone models": "Отдельные модели",
+    "No standalone models": "Нет отдельных моделей",
+    "Add family": "Добавить семейство",
+    "No model families": "Нет семейств моделей",
+    "Min seconds": "Мин. длительность (с)",
+    "Max seconds": "Макс. длительность (с)",
+    "These entries are the complete standalone model list; remove a row to stop publishing that model.": "Эти строки составляют полный список отдельных моделей; удалите строку, чтобы перестать публиковать эту модель.",
+    "Every model published by this configuration needs its own price before it can be called.": "Каждой модели, публикуемой этой конфигурацией, нужна собственная цена, прежде чем её можно будет вызывать."
   }
 }

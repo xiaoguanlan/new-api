@@ -7454,6 +7454,14 @@
     "Select a bound channel": "选择已绑定的渠道",
     "Stored settings could not be applied: {{error}}": "已保存的设置无法生效：{{error}}",
     "Sync upstream models": "同步上游模型",
-    "Upstream model": "上游模型"
+    "Upstream model": "上游模型",
+    "Standalone models": "独立模型",
+    "No standalone models": "暂无独立模型",
+    "Add family": "添加系列",
+    "No model families": "暂无系列模型",
+    "Min seconds": "最短时长（秒）",
+    "Max seconds": "最长时长（秒）",
+    "These entries are the complete standalone model list; remove a row to stop publishing that model.": "这些条目构成完整的独立模型列表，删除某行即停止发布该模型。",
+    "Every model published by this configuration needs its own price before it can be called.": "此配置发布的每个模型都需要单独设置价格后才能调用。"
   }
 }

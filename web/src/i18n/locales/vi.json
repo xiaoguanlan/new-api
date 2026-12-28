@@ -7454,6 +7454,14 @@
     "Select a bound channel": "Chọn kênh đã liên kết",
     "Stored settings could not be applied: {{error}}": "Không thể áp dụng cài đặt đã lưu: {{error}}",
     "Sync upstream models": "Đồng bộ mô hình thượng nguồn",
-    "Upstream model": "Mô hình thượng nguồn"
+    "Upstream model": "Mô hình thượng nguồn",
+    "Standalone models": "Mô hình độc lập",
+    "No standalone models": "Không có mô hình độc lập",
+    "Add family": "Thêm nhóm",
+    "No model families": "Không có nhóm mô hình",
+    "Min seconds": "Thời lượng tối thiểu (giây)",
+    "Max seconds": "Thời lượng tối đa (giây)",
+    "These entries are the complete standalone model list; remove a row to stop publishing that model.": "Các mục này là danh sách đầy đủ các mô hình độc lập; xóa một dòng để ngừng phát hành mô hình đó.",
+    "Every model published by this configuration needs its own price before it can be called.": "Mỗi mô hình được phát hành bởi cấu hình này cần có giá riêng trước khi có thể gọi."
   }
 }

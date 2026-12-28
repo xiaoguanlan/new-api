@@ -7454,6 +7454,14 @@
     "Select a bound channel": "バインド済みチャネルを選択",
     "Stored settings could not be applied: {{error}}": "保存済み設定を適用できませんでした：{{error}}",
     "Sync upstream models": "上流モデルを同期",
-    "Upstream model": "上流モデル"
+    "Upstream model": "上流モデル",
+    "Standalone models": "単独モデル",
+    "No standalone models": "単独モデルはありません",
+    "Add family": "ファミリーを追加",
+    "No model families": "モデルファミリーはありません",
+    "Min seconds": "最小秒数",
+    "Max seconds": "最大秒数",
+    "These entries are the complete standalone model list; remove a row to stop publishing that model.": "これらの項目が単独モデルの完全な一覧です。行を削除するとそのモデルの公開を停止します。",
+    "Every model published by this configuration needs its own price before it can be called.": "この設定で公開される各モデルは、呼び出す前に個別の価格設定が必要です。"
   }
 }

@@ -7454,6 +7454,14 @@
     "Select a bound channel": "Sélectionner un canal associé",
     "Stored settings could not be applied: {{error}}": "Les paramètres enregistrés n’ont pas pu être appliqués : {{error}}",
     "Sync upstream models": "Synchroniser les modèles amont",
-    "Upstream model": "Modèle amont"
+    "Upstream model": "Modèle amont",
+    "Standalone models": "Modèles autonomes",
+    "No standalone models": "Aucun modèle autonome",
+    "Add family": "Ajouter une famille",
+    "No model families": "Aucune famille de modèles",
+    "Min seconds": "Durée min (s)",
+    "Max seconds": "Durée max (s)",
+    "These entries are the complete standalone model list; remove a row to stop publishing that model.": "Ces entrées constituent la liste complète des modèles autonomes ; supprimez une ligne pour cesser de publier ce modèle.",
+    "Every model published by this configuration needs its own price before it can be called.": "Chaque modèle publié par cette configuration doit avoir son propre prix avant d'être appelé."
   }
 }

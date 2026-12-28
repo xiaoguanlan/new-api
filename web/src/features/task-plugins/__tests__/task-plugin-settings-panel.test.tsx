@@ -88,6 +88,8 @@ function makeView(
         {
           name: 'seedance-2.5',
           defaultResolution: '720p',
+          minSeconds: 5,
+          maxSeconds: 30,
           tiers: [
             { resolution: '720p', upstream: 'cc-sd2.5-720', enabled: true },
             { resolution: '1080p', upstream: 'cc-sd2.5-1080', enabled: false },
@@ -184,7 +186,7 @@ describe('TaskPluginSettingsPanel', () => {
     const user = userEvent.setup()
 
     const modelsRegion = await screen.findByRole('region', {
-      name: 'Additional models',
+      name: 'Standalone models',
     })
     await user.click(screen.getByRole('button', { name: 'Add model' }))
     const clientInput = within(modelsRegion)
@@ -238,5 +240,29 @@ describe('TaskPluginSettingsPanel', () => {
     // selectable option and the mutation is not reachable. Assert the guard.
     const fetchButton = await screen.findByRole('button', { name: 'Fetch' })
     expect(fetchButton).toBeDisabled()
+  })
+
+  test('given a family with a duration window, min and max seconds are editable and saved', async () => {
+    vi.mocked(updateTaskPluginSettings).mockResolvedValue(makeView())
+    renderPanel(makeView())
+    const user = userEvent.setup()
+
+    const familyRegion = await screen.findByRole('region', {
+      name: 'Model families',
+    })
+    const minInput = within(familyRegion).getByLabelText('Min seconds')
+    const maxInput = within(familyRegion).getByLabelText('Max seconds')
+    expect(minInput).toHaveValue(5)
+    expect(maxInput).toHaveValue(30)
+    await user.clear(maxInput)
+    await user.type(maxInput, '45')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    const [, settings] = vi.mocked(updateTaskPluginSettings).mock.calls[0] as [
+      string,
+      { families: Record<string, unknown>[] },
+    ]
+    expect(settings.families[0].minSeconds).toBe(5)
+    expect(settings.families[0].maxSeconds).toBe(45)
   })
 })

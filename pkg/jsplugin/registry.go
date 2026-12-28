@@ -452,6 +452,9 @@ func CompilePlugin(source string, options Options) (*LoadedPlugin, error) {
 	if err = normalizeV1Meta(&meta); err != nil {
 		return nil, err
 	}
+	if len(meta.Models) == 0 && !metaHasSettingsDerivation(&meta, engine) {
+		return nil, fmt.Errorf("plugin meta models must contain at least one model")
+	}
 	engine.key = meta.Key
 	engine.version = meta.Version
 	requiredHooks := []string{"buildSubmitRequest", "parseSubmitResponse", "parseTaskResult"}
@@ -1197,6 +1200,9 @@ func (r *Registry) ValidateSettingsChange(key string, values map[string]any) (*L
 	if err != nil {
 		return nil, err
 	}
+	if derived == base {
+		derived = cloneLoadedPlugin(base)
+	}
 	derived.Settings = cloneSettings(values)
 	if err = r.validateDerivedPlugin(derived); err != nil {
 		return nil, err
@@ -1619,7 +1625,7 @@ func normalizeV1Meta(meta *Meta) error {
 	if meta.FetchMode != "per_task" && meta.FetchMode != "batch" {
 		return fmt.Errorf("plugin meta fetchMode must be per_task or batch")
 	}
-	if len(meta.Models) == 0 {
+	if len(meta.Models) == 0 && meta.Settings == nil {
 		return fmt.Errorf("plugin meta models must contain at least one model")
 	}
 	seenChannelTypes := make(map[int]struct{}, len(meta.ChannelTypes))

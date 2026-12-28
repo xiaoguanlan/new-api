@@ -7454,6 +7454,14 @@
     "Select a bound channel": "Select a bound channel",
     "Stored settings could not be applied: {{error}}": "Stored settings could not be applied: {{error}}",
     "Sync upstream models": "Sync upstream models",
-    "Upstream model": "Upstream model"
+    "Upstream model": "Upstream model",
+    "Standalone models": "Standalone models",
+    "No standalone models": "No standalone models",
+    "Add family": "Add family",
+    "No model families": "No model families",
+    "Min seconds": "Min seconds",
+    "Max seconds": "Max seconds",
+    "These entries are the complete standalone model list; remove a row to stop publishing that model.": "These entries are the complete standalone model list; remove a row to stop publishing that model.",
+    "Every model published by this configuration needs its own price before it can be called.": "Every model published by this configuration needs its own price before it can be called."
   }
 }

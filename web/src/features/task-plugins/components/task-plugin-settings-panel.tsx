@@ -81,6 +81,8 @@ type FamilyEntry = {
   id: number
   name: string
   defaultResolution: string
+  minSeconds?: number
+  maxSeconds?: number
   tiers: TierEntry[]
 }
 
@@ -89,6 +91,11 @@ let rowId = 0
 function nextRowId(): number {
   rowId += 1
   return rowId
+}
+
+function readOptionalNumber(value: unknown): number | undefined {
+  if (typeof value === 'number' && Number.isFinite(value)) return value
+  return undefined
 }
 
 function readModels(value: unknown): ModelEntry[] {
@@ -129,6 +136,8 @@ function readFamilies(value: unknown): FamilyEntry[] {
       id: nextRowId(),
       name: String(item.name ?? ''),
       defaultResolution: String(item.defaultResolution ?? ''),
+      minSeconds: readOptionalNumber(item.minSeconds),
+      maxSeconds: readOptionalNumber(item.maxSeconds),
       tiers,
     })
   }
@@ -155,6 +164,12 @@ function toFamilies(entries: FamilyEntry[]): Record<string, unknown>[] {
       name: entry.name.trim(),
       ...(entry.defaultResolution.trim()
         ? { defaultResolution: entry.defaultResolution.trim() }
+        : {}),
+      ...(typeof entry.minSeconds === 'number'
+        ? { minSeconds: entry.minSeconds }
+        : {}),
+      ...(typeof entry.maxSeconds === 'number'
+        ? { maxSeconds: entry.maxSeconds }
         : {}),
       tiers: entry.tiers
         .filter((tier) => tier.resolution.trim() && tier.upstream.trim())
@@ -301,13 +316,13 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView }) {
         </div>
       )}
 
-      <section className='space-y-3' aria-label={t('Additional models')}>
+      <section className='space-y-3' aria-label={t('Standalone models')}>
         <div className='flex flex-wrap items-center justify-between gap-2'>
           <div>
-            <h3 className='text-sm font-medium'>{t('Additional models')}</h3>
+            <h3 className='text-sm font-medium'>{t('Standalone models')}</h3>
             <p className='text-muted-foreground text-xs'>
               {t(
-                'Each entry publishes a client model and forwards it to one upstream model.'
+                'These entries are the complete standalone model list; remove a row to stop publishing that model.'
               )}
             </p>
           </div>
@@ -333,7 +348,7 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView }) {
           </Button>
         </div>
         {models.length === 0 ? (
-          <EmptyState title={t('No additional models')} />
+          <EmptyState title={t('No standalone models')} />
         ) : (
           <Table>
             <TableHeader>
@@ -456,11 +471,11 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView }) {
             }
           >
             <Plus aria-hidden='true' />
-            {t('Add family override')}
+            {t('Add family')}
           </Button>
         </div>
         {families.length === 0 ? (
-          <EmptyState title={t('No family overrides')} />
+          <EmptyState title={t('No model families')} />
         ) : (
           <div className='space-y-4'>
             {families.map((family) => (
@@ -499,6 +514,58 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView }) {
                           )
                         )
                       }
+                    />
+                  </div>
+                  <div className='w-24 space-y-1'>
+                    <Label>{t('Min seconds')}</Label>
+                    <Input
+                      type='number'
+                      min={1}
+                      aria-label={t('Min seconds')}
+                      value={family.minSeconds === undefined ? '' : String(family.minSeconds)}
+                      onChange={(event) => {
+                        const value = event.target.value.trim()
+                        const seconds = value === '' ? undefined : Number(value)
+                        setFamilies((current) =>
+                          current.map((item) =>
+                            item.id === family.id
+                              ? {
+                                  ...item,
+                                  minSeconds:
+                                    seconds !== undefined && Number.isFinite(seconds)
+                                      ? seconds
+                                      : undefined,
+                                }
+                              : item
+                          )
+                        )
+                      }}
+                    />
+                  </div>
+                  <div className='w-24 space-y-1'>
+                    <Label>{t('Max seconds')}</Label>
+                    <Input
+                      type='number'
+                      min={1}
+                      aria-label={t('Max seconds')}
+                      value={family.maxSeconds === undefined ? '' : String(family.maxSeconds)}
+                      onChange={(event) => {
+                        const value = event.target.value.trim()
+                        const seconds = value === '' ? undefined : Number(value)
+                        setFamilies((current) =>
+                          current.map((item) =>
+                            item.id === family.id
+                              ? {
+                                  ...item,
+                                  maxSeconds:
+                                    seconds !== undefined && Number.isFinite(seconds)
+                                      ? seconds
+                                      : undefined,
+                                }
+                              : item
+                          )
+                        )
+                      }}
                     />
                   </div>
                   <Button
@@ -752,7 +819,7 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView }) {
           <h3 className='text-sm font-medium'>{t('Configured models')}</h3>
           <p className='text-muted-foreground text-xs'>
             {t(
-              'These models need their own price before they can be called.'
+              'Every model published by this configuration needs its own price before it can be called.'
             )}
           </p>
           <div className='flex flex-wrap gap-2'>

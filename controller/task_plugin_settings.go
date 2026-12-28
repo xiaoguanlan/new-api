@@ -39,8 +39,9 @@ func newTaskPluginSettingsView(plugin *jsplugin.LoadedPlugin) taskPluginSettings
 	return view
 }
 
-// settingsDerivedModels lists the models settings add, so the UI can point at
-// what still needs pricing.
+// settingsDerivedModels lists the published models that meta.models does not
+// declare, so the UI can point at what still needs pricing. For a
+// settings-driven plugin (no declared models) that is the whole model list.
 func settingsDerivedModels(key string, models []string) []string {
 	base, ok := jsplugin.DefaultRegistry.BasePlugin(key)
 	if !ok {

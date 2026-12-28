@@ -417,29 +417,168 @@ func TestMeaiccSettingsDisableTiersAndAddModels(t *testing.T) {
 	require.Error(t, err)
 }
 
-func TestMeaiccApplySettingsPublishesDerivedModelsAndTiers(t *testing.T) {
+func meaiccApply(t *testing.T, settings map[string]any) map[string]any {
+	t.Helper()
 	plugin := newMeaiccPlugin(t)
-
-	value, err := plugin.Engine.Call(t.Context(), "applySettings", meaiccSettings())
+	value, err := plugin.Engine.Call(t.Context(), "applySettings", settings)
 	require.NoError(t, err)
-	object, ok := value.(map[string]any)
-	require.True(t, ok)
-	models, _ := object["models"].([]any)
-	assert.Equal(t, []any{"my-model"}, models, "only models outside the declared list are derived")
+	encoded, err := common.Marshal(value)
+	require.NoError(t, err)
+	var decoded map[string]any
+	require.NoError(t, common.Unmarshal(encoded, &decoded))
+	return decoded
+}
+
+func meaiccDerivedModels(t *testing.T, settings map[string]any) []string {
+	t.Helper()
+	object := meaiccApply(t, settings)
+	raw, _ := object["models"].([]any)
+	models := make([]string, 0, len(raw))
+	for _, item := range raw {
+		name, _ := item.(string)
+		models = append(models, name)
+	}
+	return models
+}
+
+func meaiccProfileTiers(t *testing.T, object map[string]any, model string) []string {
+	t.Helper()
 	profiles, _ := object["usageProfiles"].([]any)
-	require.NotEmpty(t, profiles)
-	foundSeedance := false
 	for _, raw := range profiles {
 		profile, _ := raw.(map[string]any)
 		names, _ := profile["models"].([]any)
-		if len(names) != 1 || names[0] != "seedance-2.5" {
+		if len(names) != 1 || names[0] != model {
 			continue
 		}
-		foundSeedance = true
 		schema, _ := profile["schema"].(map[string]any)
 		resolution, _ := schema["resolution"].(map[string]any)
 		values, _ := resolution["enum"].([]any)
-		assert.Equal(t, []any{"720p"}, values, "a disabled tier is not offered for pricing")
+		tiers := make([]string, 0, len(values))
+		for _, value := range values {
+			tier, _ := value.(string)
+			tiers = append(tiers, tier)
+		}
+		return tiers
 	}
-	assert.True(t, foundSeedance, "the configured family keeps its own profile")
+	return nil
+}
+
+func TestMeaiccDeclaresNoModelsOfItsOwn(t *testing.T) {
+	plugin := newMeaiccPlugin(t)
+	assert.Empty(t, plugin.Meta.Models, "every client model comes from the model configuration")
+	assert.NotNil(t, plugin.Meta.Settings, "the configuration schema carries the default catalogue")
+	assert.Empty(t, plugin.Meta.UsageProfiles)
+	assert.Empty(t, plugin.Meta.RequestSchema)
+}
+
+func TestMeaiccDefaultSettingsPublishTheWholeCatalogue(t *testing.T) {
+	object := meaiccApply(t, map[string]any{})
+	models := meaiccDerivedModels(t, map[string]any{})
+	assert.Len(t, models, 63, "10 grouped families plus 53 passthrough models")
+	assert.Contains(t, models, "seedance-2.5")
+	assert.Contains(t, models, "seedance-2.0-fast")
+	assert.Contains(t, models, "cc-sd2-720")
+	assert.Equal(t, []string{"480p", "720p", "1080p", "4k"}, meaiccProfileTiers(t, object, "seedance-2.5"))
+	assert.Equal(t, []string{"720p"}, meaiccProfileTiers(t, object, "seedance-2.0-fast"))
+	assert.Equal(t, []string{"720p"}, meaiccProfileTiers(t, object, "cc-sd2-720"),
+		"a passthrough model is priced at the single resolution its upstream name carries")
+
+	profiles, _ := object["usageProfiles"].([]any)
+	assert.Len(t, profiles, 63, "every published model carries its own profile")
+	schema, _ := object["requestSchema"].(map[string]any)
+	family, _ := schema["seedance-2.5"].([]any)
+	require.Len(t, family, 4)
+	parameters := map[string]map[string]any{}
+	for _, raw := range family {
+		parameter, _ := raw.(map[string]any)
+		name, _ := parameter["name"].(string)
+		parameters[name] = parameter
+	}
+	resolution := parameters["resolution"]
+	assert.Equal(t, "720p", resolution["default"])
+	_, hasRawSchema := schema["cc-sd2-720"]
+	assert.False(t, hasRawSchema, "passthrough models accept the free-form video body")
+}
+
+func TestMeaiccApplySettingsIsTheCompleteModelList(t *testing.T) {
+	object := meaiccApply(t, meaiccSettings())
+	assert.Equal(t, []string{"seedance-2.5", "my-model"}, meaiccDerivedModels(t, meaiccSettings()),
+		"settings replace the catalogue, and a disabled tier or model publishes nothing")
+	assert.Equal(t, []string{"720p"}, meaiccProfileTiers(t, object, "seedance-2.5"),
+		"a disabled tier is not offered for pricing")
+	assert.Empty(t, meaiccProfileTiers(t, object, "off-model"))
+	assert.NotEmpty(t, object["requestSchema"])
+}
+
+// The configuration editor starts from the schema defaults, so a save that
+// changes nothing must republish exactly the catalogue an unconfigured plugin
+// serves. Otherwise opening the editor and pressing Save would wipe the models.
+func TestMeaiccSchemaDefaultsReplayTheCatalogue(t *testing.T) {
+	plugin := newMeaiccPlugin(t)
+	require.NotNil(t, plugin.Meta.Settings, "the configuration schema carries the default catalogue")
+	defaults := plugin.Meta.SettingsDefaults()
+	require.Len(t, defaults["families"], 10)
+	require.Len(t, defaults["models"], 53)
+
+	unconfigured := meaiccApply(t, nil)
+	replayed := meaiccApply(t, defaults)
+	assert.ElementsMatch(t, meaiccDerivedModels(t, nil), meaiccDerivedModels(t, defaults),
+		"saving the schema defaults must not change the published models")
+	assert.Len(t, meaiccDerivedModels(t, defaults), 63)
+	assert.Equal(t, unconfigured["usageProfiles"], replayed["usageProfiles"])
+	assert.Equal(t, unconfigured["requestSchema"], replayed["requestSchema"])
+}
+
+func TestMeaiccFamilyWithEveryTierDisabledPublishesNothing(t *testing.T) {
+	settings := map[string]any{
+		"families": []any{
+			map[string]any{
+				"name": "seedance-2.5",
+				"tiers": []any{
+					map[string]any{"resolution": "720p", "upstream": "cc-sd2.5-720", "enabled": false},
+				},
+			},
+		},
+		"models": []any{},
+	}
+	object := meaiccApply(t, settings)
+	assert.Empty(t, meaiccDerivedModels(t, settings))
+	profiles, _ := object["usageProfiles"].([]any)
+	assert.Empty(t, profiles)
+	schema, _ := object["requestSchema"].(map[string]any)
+	assert.Empty(t, schema)
+
+	plugin := newMeaiccPlugin(t)
+	_, err := plugin.Engine.Call(t.Context(), "buildSubmitRequest", map[string]any{
+		"baseUrl":       "https://api.meaicc.com",
+		"apiKey":        "sk-gateway",
+		"model":         "seedance-2.5",
+		"upstreamModel": "seedance-2.5",
+		"action":        "text_to_video",
+		"requestBody":   map[string]any{"prompt": "a cat", "seconds": 8},
+		"settings":      settings,
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "seedance-2.5 is disabled by the administrator")
+}
+
+func TestMeaiccConfiguredUpstreamResolvesCompletionFacts(t *testing.T) {
+	plugin := newMeaiccPlugin(t)
+	settings := map[string]any{
+		"families": []any{},
+		"models": []any{
+			map[string]any{"name": "my-model", "upstream": "custom-upstream", "resolution": "1080p", "enabled": true},
+		},
+	}
+	facts := callMeaicc(t, plugin, "extractUsageOnComplete",
+		map[string]any{"settings": settings},
+		map[string]any{"status": "SUCCESS"},
+		map[string]any{"model": "custom-upstream", "seconds": 8})
+	assert.Equal(t, float64(8), facts["seconds"])
+	assert.Equal(t, "1080p", facts["resolution"])
+
+	original := callMeaicc(t, plugin, "extractUsageOnComplete",
+		map[string]any{}, map[string]any{"status": "SUCCESS"}, map[string]any{"model": "custom-upstream", "seconds": 8})
+	_, resolvedWithoutSettings := original["resolution"]
+	assert.False(t, resolvedWithoutSettings, "the resolution table comes from the stored configuration")
 }

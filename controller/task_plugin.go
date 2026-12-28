@@ -348,7 +348,7 @@ func GetTaskPlugin(c *gin.Context) {
 			taskPluginCompileError(c, compileErr)
 			return
 		}
-		common.ApiSuccess(c, taskPluginDetail{Plugin: plugin, Meta: loaded.Meta, Source: string(plugin.Source), Layer: "override", HasIcon: plugin.HasIcon()})
+		common.ApiSuccess(c, taskPluginDetail{Plugin: plugin, Meta: activeTaskPluginMeta(loaded, version), Source: string(plugin.Source), Layer: "override", HasIcon: plugin.HasIcon()})
 		return
 	}
 	if !errors.Is(err, gorm.ErrRecordNotFound) || version != "" {
@@ -366,7 +366,23 @@ func GetTaskPlugin(c *gin.Context) {
 		return
 	}
 	_, _, hasIcon := plugins.Icon(key)
-	common.ApiSuccess(c, taskPluginDetail{Meta: loaded.Meta, Source: source, Layer: "factory", HasIcon: hasIcon})
+	common.ApiSuccess(c, taskPluginDetail{Meta: activeTaskPluginMeta(loaded, version), Source: source, Layer: "factory", HasIcon: hasIcon})
+}
+
+// activeTaskPluginMeta returns the metadata the active plugin publishes under
+// its stored settings, so the overview and billing parameters describe the
+// models the administrator configured. A historical version keeps its declared
+// metadata for comparison, and a stored object that no longer validates falls
+// back to the declared metadata the registry also keeps serving.
+func activeTaskPluginMeta(loaded *jsplugin.LoadedPlugin, version string) jsplugin.Meta {
+	if version != "" || loaded.Meta.Settings == nil || !loaded.Engine.HasExport("applySettings") {
+		return loaded.Meta
+	}
+	derived, err := jsplugin.DerivePluginSettings(loaded, jsplugin.DefaultRegistry.PluginSettings(loaded.Meta.Key))
+	if err != nil || derived == nil {
+		return loaded.Meta
+	}
+	return derived.Meta
 }
 
 type taskPluginDryRunRequest struct {

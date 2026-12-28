@@ -16,6 +16,20 @@ type settingsDerivation struct {
 	RequestSchema map[string][]RequestParameter
 }
 
+// metaHasSettingsDerivation reports whether a plugin with an empty declared
+// model list still publishes models: it must declare settings and export the
+// applySettings hook that derives them.
+func metaHasSettingsDerivation(meta *Meta, engine *Engine) bool {
+	return meta != nil && meta.Settings != nil && engine != nil && engine.HasExport("applySettings")
+}
+
+// settingsDriven reports whether a plugin publishes its models from settings.
+// Such a plugin is derived even when no settings are stored, so its declared
+// defaults reach routing, the catalog and the pricing editor.
+func settingsDriven(plugin *LoadedPlugin) bool {
+	return plugin != nil && metaHasSettingsDerivation(&plugin.Meta, plugin.Engine)
+}
+
 // ValidatePluginSettings checks a saved settings object against the plugin's
 // declared schema and its own applySettings hook, without side effects. It is
 // what the administration API uses before persisting a draft.
@@ -36,6 +50,9 @@ func DerivePluginSettings(plugin *LoadedPlugin, settings map[string]any) (*Loade
 			return nil, fmt.Errorf("plugin %s does not accept settings", plugin.Meta.Key)
 		}
 		return plugin, nil
+	}
+	if settings == nil {
+		settings = map[string]any{}
 	}
 	if err := ValidateSettings(plugin.Meta.Settings, settings); err != nil {
 		return nil, fmt.Errorf("plugin %s settings: %w", plugin.Meta.Key, err)
@@ -173,20 +190,35 @@ func mergeSettingsDerivation(plugin *LoadedPlugin, derivation settingsDerivation
 // withSettings returns a copy of plugin running the stored settings. A stored
 // object for a plugin that no longer accepts settings, or one that no longer
 // validates, is reported to the caller and the plugin keeps its base metadata
-// so traffic continues with the declared models.
+// so traffic continues with the declared models. A settings-driven plugin is
+// always derived, because its declared metadata carries no models of its own.
 func withSettings(plugin *LoadedPlugin, settings map[string]any) (*LoadedPlugin, error) {
 	if plugin == nil {
 		return nil, fmt.Errorf("plugin is required")
 	}
-	if len(settings) == 0 {
+	if len(settings) == 0 && !settingsDriven(plugin) {
 		return plugin, nil
 	}
 	derived, err := DerivePluginSettings(plugin, settings)
 	if err != nil {
 		return nil, err
 	}
+	if derived == plugin {
+		derived = cloneLoadedPlugin(plugin)
+	}
 	derived.Settings = cloneSettings(settings)
 	return derived, nil
+}
+
+// cloneLoadedPlugin returns a copy of plugin that shares the compiled engine
+// and metadata but owns its Settings field, so a caller may attach settings
+// without mutating the cached base plugin.
+func cloneLoadedPlugin(plugin *LoadedPlugin) *LoadedPlugin {
+	if plugin == nil {
+		return nil
+	}
+	copied := *plugin
+	return &copied
 }
 
 // derivePluginsWithSettings applies stored settings to both registry layers.
@@ -197,14 +229,11 @@ func derivePluginsWithSettings(
 	settings map[string]map[string]any,
 ) (map[string]*LoadedPlugin, map[string]*LoadedPlugin, map[string]string) {
 	errorsByKey := map[string]string{}
-	if len(settings) == 0 {
-		return factory, override, errorsByKey
-	}
 	derive := func(source map[string]*LoadedPlugin) map[string]*LoadedPlugin {
 		derived := make(map[string]*LoadedPlugin, len(source))
 		for key, plugin := range source {
-			values, hasSettings := settings[key]
-			if !hasSettings || len(values) == 0 {
+			values := settings[key]
+			if len(values) == 0 && !settingsDriven(plugin) {
 				derived[key] = plugin
 				continue
 			}

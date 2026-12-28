@@ -175,11 +175,14 @@ const MAX_SECONDS = 3600;
 // Administrator-editable model configuration. The declared shape is enforced
 // by the host before it is stored; these helpers only read the values.
 //
-//   families: an entry replaces the built-in family of the same name. Each
-//             tier maps one resolution to the upstream model meaicc expects,
-//             and `enabled` turns the tier off for clients and billing.
+//   families: one grouped client model per entry. Each tier maps one resolution
+//             to the upstream model meaicc expects, and `enabled` turns the tier
+//             off for clients and billing.
 //   models:   standalone client models mapped straight to an upstream model,
 //             for upstream names that are not part of a grouped family.
+//
+// The defaults below are the whole model catalogue the plugin publishes, so
+// removing a row in the editor removes that model from routing and billing.
 const SETTINGS_SCHEMA = {
   fields: {
     families: {
@@ -209,7 +212,7 @@ const SETTINGS_SCHEMA = {
     },
     models: {
       type: "array",
-      description: { en: "Additional client models", zh: "手动添加的模型" },
+      description: { en: "Standalone client models", zh: "独立客户端模型" },
       item: {
         type: "object",
         fields: {
@@ -266,21 +269,64 @@ function defaultResolution(family) {
   return tiers.length ? tiers[0] : "";
 }
 
-// Reads the administrator configuration from a hook context. Settings are
-// merged over the built-in tables: a configured family replaces the built-in
-// family of the same name, and a configured model adds a client model that is
-// forwarded to its own upstream name.
+function numberOr(value, fallback) {
+  if (value === undefined || value === null || trimmed(value) === "") return fallback;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : fallback;
+}
+
+// The whole default catalogue, declared on the schema so the configuration
+// editor starts with every family and standalone model the gateway knows.
+function defaultFamilyEntries() {
+  const entries = [];
+  for (const name of Object.keys(FAMILIES)) {
+    const family = FAMILIES[name];
+    entries.push({
+      name: name,
+      defaultResolution: family.defaultResolution,
+      minSeconds: family.minSeconds,
+      maxSeconds: family.maxSeconds,
+      tiers: tiersOf(family).map(function (tier) {
+        return { resolution: tier, upstream: family.upstreams[tier], enabled: true };
+      }),
+    });
+  }
+  return entries;
+}
+
+function defaultModelEntries() {
+  const entries = [];
+  for (const name of RAW_MODELS) {
+    const resolution = resolutionFromModelName(name, RAW_RESOLUTIONS);
+    const entry = { name: name, upstream: name, enabled: true };
+    if (resolution) entry.resolution = resolution;
+    entries.push(entry);
+  }
+  return entries;
+}
+
+// The declared default of `families` is the built-in catalogue, so the
+// configuration editor starts with every model the plugin would serve. The
+// arrays in settings are then the complete list: saving empty arrays really
+// means "publish nothing", which is what an administrator who removed every
+// row asked for.
+SETTINGS_SCHEMA.fields.families.default = defaultFamilyEntries();
+SETTINGS_SCHEMA.fields.models.default = defaultModelEntries();
+
+// Reads the administrator configuration from a hook context. The arrays in
+// settings are the complete model list: a family row defines one grouped
+// client model and its resolution tiers, and a model row defines one
+// standalone client model forwarded to its own upstream name. An object
+// without those arrays is an unconfigured plugin and uses the built-in
+// catalogue.
 function modelConfig(settings) {
   const source = isPlainObject(settings) ? settings : {};
   const families = {};
-  for (const name of Object.keys(FAMILIES)) {
-    families[name] = Object.assign({ disabled: [] }, FAMILIES[name]);
-  }
   const additions = {};
   const disabledModels = {};
   const rawResolutions = Object.assign({}, RAW_RESOLUTIONS);
 
-  const configuredFamilies = Array.isArray(source.families) ? source.families : [];
+  const configuredFamilies = Array.isArray(source.families) ? source.families : defaultFamilyEntries();
   for (const entry of configuredFamilies) {
     if (!isPlainObject(entry)) continue;
     const name = trimmed(entry.name);
@@ -296,56 +342,45 @@ function modelConfig(settings) {
       upstreams[resolution] = upstream;
       if (tierEntry.enabled === false) disabled.push(resolution);
     }
-    const inherited = families[name];
-    const configured = {
-      defaultResolution: trimmed(entry.defaultResolution) || (inherited ? inherited.defaultResolution : "720p"),
-      minSeconds:
-        Number.isFinite(Number(entry.minSeconds)) && entry.minSeconds !== undefined && entry.minSeconds !== null
-          ? Number(entry.minSeconds)
-          : inherited
-            ? inherited.minSeconds
-            : 1,
-      maxSeconds:
-        Number.isFinite(Number(entry.maxSeconds)) && entry.maxSeconds !== undefined && entry.maxSeconds !== null
-          ? Number(entry.maxSeconds)
-          : inherited
-            ? inherited.maxSeconds
-            : MAX_SECONDS,
-      // An entry with no tier rows adds a family; an entry with rows replaces
-      // the built-in tier table of the same name.
-      upstreams: Object.keys(upstreams).length ? upstreams : inherited ? inherited.upstreams : {},
+    const builtinKey = familyKey(name, FAMILIES);
+    const builtin = builtinKey ? FAMILIES[builtinKey] : null;
+    // A later row with the same name replaces an earlier one, matched
+    // case-insensitively so `Seedance-2.5` does not publish a second model next
+    // to `seedance-2.5`.
+    const previousKey = familyKey(name, families);
+    if (previousKey) delete families[previousKey];
+    families[name] = {
+      defaultResolution: trimmed(entry.defaultResolution) || (builtin ? builtin.defaultResolution : "720p"),
+      minSeconds: numberOr(entry.minSeconds, builtin ? builtin.minSeconds : 1),
+      maxSeconds: numberOr(entry.maxSeconds, builtin ? builtin.maxSeconds : MAX_SECONDS),
+      upstreams: upstreams,
       disabled: disabled,
     };
-    // A configured entry replaces the built-in family with the same name,
-    // matched case-insensitively so `Seedance-2.5` tunes the built-in family
-    // instead of creating a second one next to it.
-    let replaced = false;
-    for (const key of Object.keys(families)) {
-      if (key.toLowerCase() === name.toLowerCase()) {
-        families[key] = configured;
-        replaced = true;
-      }
-    }
-    if (!replaced) families[name] = configured;
   }
 
-  const configuredModels = Array.isArray(source.models) ? source.models : [];
+  const configuredModels = Array.isArray(source.models) ? source.models : defaultModelEntries();
   for (const entry of configuredModels) {
     if (!isPlainObject(entry)) continue;
     const name = trimmed(entry.name);
     const upstream = trimmed(entry.upstream);
     if (!name || !upstream) continue;
+    const folded = name.toLowerCase();
     if (entry.enabled === false) {
       // A disabled model is rejected by name, so it cannot fall through to the
       // passthrough branch and reach the upstream anyway.
-      disabledModels[name.toLowerCase()] = true;
+      delete additions[folded];
+      disabledModels[folded] = true;
       continue;
     }
     const resolution = normalizeResolution(entry.resolution);
     if (entry.resolution && !resolution) {
       throw new Error("model " + name + " has unsupported resolution " + trimmed(entry.resolution));
     }
-    additions[name.toLowerCase()] = { name: name, upstream: upstream, resolution: resolution };
+    delete disabledModels[folded];
+    additions[folded] = { name: name, upstream: upstream, resolution: resolution };
+    // Completion facts name the upstream model, so its resolution must resolve
+    // the same way the submission priced it.
+    if (resolution) rawResolutions[upstream.toLowerCase()] = resolution;
   }
   return {
     families: families,
@@ -420,7 +455,9 @@ function resolveTarget(ctx, req) {
     }
     // Only an offered tier can be submitted, so a disabled tier never reaches
     // billing even when a client guesses its name.
-    const tier = requestedResolution(req || {}, offered) || defaultResolution(family);
+    if (!offered.length) throw new Error("model " + grouped + " is disabled by the administrator");
+    const preferred = defaultResolution(family);
+    const tier = requestedResolution(req || {}, offered) || (offered.indexOf(preferred) >= 0 ? preferred : offered[0]);
     if (family.disabled.indexOf(tier) >= 0 || offered.indexOf(tier) < 0) {
       throw new Error("model " + grouped + " does not offer resolution " + tier + "; use one of " + offered.join(", "));
     }
@@ -479,23 +516,12 @@ function usageSchemaFor(tiers) {
   };
 }
 
-const GROUPED_MODELS = Object.keys(FAMILIES);
-
-const MODELS = GROUPED_MODELS.concat(RAW_MODELS);
-
-// The models the plugin declares itself. Settings may add more; the host
-// merges those in, so this set identifies what a settings-derived list must
-// not repeat.
-const BASE_MODEL_SET = {};
-for (const model of MODELS) BASE_MODEL_SET[model.toLowerCase()] = true;
-
-// Display-only request parameters for the built-in families. Configured models
-// and tiers are described by their own settings entries and their usage
-// profiles, which the host publishes separately.
-const REQUEST_SCHEMA = {};
-for (const model of GROUPED_MODELS) {
-  const family = FAMILIES[model];
-  REQUEST_SCHEMA[model] = [
+// Display-only request parameters of one family: the tiers it offers and the
+// duration window it accepts, both read from the current configuration.
+function requestSchemaForFamily(family, tiers) {
+  const min = Math.max(1, Math.round(numberOr(family.minSeconds, 1)));
+  const max = Math.max(min, Math.round(numberOr(family.maxSeconds, MAX_SECONDS)));
+  return [
     {
       name: "prompt",
       type: "string",
@@ -505,16 +531,16 @@ for (const model of GROUPED_MODELS) {
     {
       name: "resolution",
       type: "enum",
-      enum: tiersOf(family),
-      default: defaultResolution(family),
+      enum: tiers,
+      default: tiers.indexOf(family.defaultResolution) >= 0 ? family.defaultResolution : tiers[0],
       description: { en: "Output video resolution", zh: "输出视频分辨率" },
     },
     {
       name: "seconds",
       type: "integer",
-      min: family.minSeconds,
-      max: family.maxSeconds,
-      default: DEFAULT_SECONDS,
+      min: min,
+      max: max,
+      default: Math.min(Math.max(DEFAULT_SECONDS, min), max),
       description: { en: "Video length in seconds", zh: "视频时长（秒）" },
     },
     {
@@ -525,57 +551,40 @@ for (const model of GROUPED_MODELS) {
   ];
 }
 
-const USAGE_PROFILES = [];
-for (const model of GROUPED_MODELS) {
-  const family = FAMILIES[model];
-  const tiers = tiersOf(family);
-  const examples = [];
-  for (const tier of tiers) {
-    examples.push({ label: tier + " · " + DEFAULT_SECONDS + "s", facts: { seconds: DEFAULT_SECONDS, resolution: tier } });
-  }
-  USAGE_PROFILES.push({ models: [model], schema: usageSchemaFor(tiers), examples: examples });
-}
-
-// Settings reported by applySettings. Families keep a profile so each tier is
-// priced by its own expression branch; a configured family replaces the
-// built-in profile for the same model instead of adding a second one.
-function settingsProfiles(settings) {
+// applySettings is the host-side half of the configuration: the host stores
+// validated settings itself and asks this hook which client models they
+// publish, so the routing generation, catalog and pricing editor all see one
+// list. A family keeps a profile so each tier is priced by its own expression
+// branch; a family with every tier disabled publishes no model, profile or
+// request schema, and a model name declared twice is published once.
+export function applySettings(settings) {
   const config = modelConfig(settings);
+  const models = [];
   const profiles = [];
+  const requestSchema = {};
+  const published = {};
   for (const model of Object.keys(config.families)) {
     const family = config.families[model];
     const tiers = enabledTiersOf(family);
-    // A family with every tier disabled has no priceable value left; keep the
-    // declared schema so the disabled values stay rejected as usage facts.
+    if (!tiers.length) continue;
     const examples = [];
     for (const tier of tiers) {
       examples.push({ label: tier + " · " + DEFAULT_SECONDS + "s", facts: { seconds: DEFAULT_SECONDS, resolution: tier } });
     }
+    published[model.toLowerCase()] = true;
+    models.push(model);
     profiles.push({ models: [model], schema: usageSchemaFor(tiers), examples: examples });
+    requestSchema[model] = requestSchemaForFamily(family, tiers);
   }
-  for (const name of Object.keys(config.additions)) {
-    const addition = config.additions[name];
+  for (const key of Object.keys(config.additions)) {
+    const addition = config.additions[key];
+    if (published[key]) continue;
+    published[key] = true;
+    models.push(addition.name);
     const tiers = [addition.resolution].filter(Boolean);
-    const schema = usageSchemaFor(tiers.length ? tiers : TIERS);
-    profiles.push({ models: [addition.name], schema: schema, examples: [] });
+    profiles.push({ models: [addition.name], schema: usageSchemaFor(tiers.length ? tiers : TIERS), examples: [] });
   }
-  return profiles;
-}
-
-// applySettings is the host-side half of the configuration: the host stores
-// validated settings itself and asks this hook which client models they add,
-// so the routing generation, catalog and pricing editor all see one list.
-export function applySettings(settings) {
-  const config = modelConfig(settings);
-  const models = [];
-  for (const model of Object.keys(config.families)) {
-    if (!BASE_MODEL_SET[model.toLowerCase()]) models.push(model);
-  }
-  for (const name of Object.keys(config.additions)) {
-    const addition = config.additions[name];
-    if (!BASE_MODEL_SET[name]) models.push(addition.name);
-  }
-  return { models: models, usageProfiles: settingsProfiles(settings) };
+  return { models: models, usageProfiles: profiles, requestSchema: requestSchema };
 }
 
 export const meta = {
@@ -586,9 +595,11 @@ export const meta = {
     en: "Meaicc video gateway: one model per family with per-resolution tiers",
     zh: "Meaicc 视频网关：同系列模型按分辨率归集调用",
   },
-  version: "1.1.0",
+  version: "1.2.0",
   author: { name: "Meaicc" },
-  models: MODELS,
+  // Every client model comes from the model configuration, whose schema
+  // defaults carry the full catalogue, so the plugin itself declares none.
+  models: [],
   fetchMode: "per_task",
   baseUrl: "https://api.meaicc.com",
   // A New API gateway serves /v1/videos as a host protocol, so no URL changes.
@@ -598,8 +609,6 @@ export const meta = {
     { label: "Seedance 2.5 · 720p · 5s", facts: { seconds: 5, resolution: "720p" } },
     { label: "Seedance 2.0 · 480p · 10s", facts: { seconds: 10, resolution: "480p" } },
   ],
-  usageProfiles: USAGE_PROFILES,
-  requestSchema: REQUEST_SCHEMA,
   settings: SETTINGS_SCHEMA,
   noConstantCharge: true,
   protocols: [{ name: "openai_responses", supports: ["stream", "sync", "background"] }, "openai_video"],
