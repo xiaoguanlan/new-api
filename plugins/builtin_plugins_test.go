@@ -157,10 +157,18 @@ func TestBuiltInResponsesDecodersEchoChannelMappedAlias(t *testing.T) {
 			registry := jsplugin.NewRegistry()
 			plugin, registerErr := registry.RegisterFactory(source, jsplugin.Options{Key: key})
 			require.NoError(t, registerErr)
-			// A settings-driven plugin declares no models of its own; its default
-			// catalogue comes from applying empty settings.
+			// A settings-driven plugin declares no models of its own; its
+			// catalogue comes from applying settings, which start empty.
 			if len(plugin.Meta.Models) == 0 {
 				derived, deriveErr := jsplugin.DerivePluginSettings(plugin, nil)
+				require.NoError(t, deriveErr)
+				plugin = derived
+			}
+			if len(plugin.Meta.Models) == 0 {
+				derived, deriveErr := jsplugin.DerivePluginSettings(plugin, map[string]any{
+					"families": []any{},
+					"models":   []any{map[string]any{"name": "harness-model", "upstream": "harness-upstream"}},
+				})
 				require.NoError(t, deriveErr)
 				plugin = derived
 			}

@@ -31,8 +31,10 @@ const TIER_LABELS = {
 
 const PIXEL_TIERS = { 480: "480p", 720: "720p", 1080: "1080p", 2160: "4k" };
 
-// Grouped client models: one model per family, one upstream model per tier.
-// Durations mirror meaicc's own catalogue limits for the family.
+// Known grouped families. A family configured by the administrator keeps its
+// own tiers; this table only supplies the default resolution and duration
+// window when a row omits them, matched by family name. Nothing is published
+// from this table until the administrator configures it.
 const FAMILIES = {
   "seedance-2.0": {
     defaultResolution: "720p",
@@ -96,63 +98,6 @@ const FAMILIES = {
   },
 };
 
-// meaicc's flat model names, kept callable as passthrough models.
-const RAW_MODELS = [
-  "cc-happywan-1080",
-  "cc-happywan-480",
-  "cc-happywan-720",
-  "cc-happywan-prime-t-1080",
-  "cc-happywan-prime-t-480",
-  "cc-happywan-prime-t-720",
-  "cc-happywan-t-1080",
-  "cc-happywan-t-480",
-  "cc-happywan-t-720",
-  "cc-kling-4.5-1080",
-  "cc-kling-4.5-480",
-  "cc-kling-4.5-t-1080",
-  "cc-muse2",
-  "cc-pixverse-v7",
-  "cc-sd2-480",
-  "cc-sd2-720",
-  "cc-sd2-fast-720",
-  "cc-sd2-fast-900",
-  "cc-sd2-mini-480",
-  "cc-sd2-mini-720",
-  "cc-sd2.5-1080",
-  "cc-sd2.5-480",
-  "cc-sd2.5-4k",
-  "cc-sd2.5-720",
-  "cc-sd2.5-flash-480",
-  "cc-sd2.5-flash-720",
-  "cc-sd2.5-flash-t-480",
-  "cc-sd2.5-flash-t-720",
-  "cc-sd2.5-t-1080",
-  "cc-sd2.5-t-480",
-  "cc-sd2.5-t-4k",
-  "cc-sd2.5-t-720",
-  "cc-sd2.6-1080",
-  "cc-sd2.6-4k",
-  "cc-sd2.6-720",
-  "cc-sd2.6-flash-720",
-  "cc-sd2.6-flash-t-720",
-  "cc-sd2.6-jm-720",
-  "cc-sd2.6-t-720",
-  "happywan-1080",
-  "happywan-480",
-  "happywan-720",
-  "sd-2-c4",
-  "sd-2-c5",
-  "sd-2-c7",
-  "sd-2-c8",
-  "sd-2.5-c2",
-  "sd-2.5-d2",
-  "sd-2.5-d3",
-  "sd-2.5-f2-480",
-  "sd-2.5-f2-720",
-  "w3-c1",
-  "w3-p-c1",
-];
-
 // Raw models whose resolution is not spelled out in the model name.
 const RAW_RESOLUTIONS = {
   "cc-muse2": "720p",
@@ -181,8 +126,9 @@ const MAX_SECONDS = 3600;
 //   models:   standalone client models mapped straight to an upstream model,
 //             for upstream names that are not part of a grouped family.
 //
-// The defaults below are the whole model catalogue the plugin publishes, so
-// removing a row in the editor removes that model from routing and billing.
+// Both arrays start empty, so the plugin publishes nothing until the
+// administrator configures a model; adding or removing a row adds or removes
+// that model from routing, the catalogue and billing.
 const SETTINGS_SCHEMA = {
   fields: {
     families: {
@@ -275,50 +221,17 @@ function numberOr(value, fallback) {
   return Number.isFinite(number) ? number : fallback;
 }
 
-// The whole default catalogue, declared on the schema so the configuration
-// editor starts with every family and standalone model the gateway knows.
-function defaultFamilyEntries() {
-  const entries = [];
-  for (const name of Object.keys(FAMILIES)) {
-    const family = FAMILIES[name];
-    entries.push({
-      name: name,
-      defaultResolution: family.defaultResolution,
-      minSeconds: family.minSeconds,
-      maxSeconds: family.maxSeconds,
-      tiers: tiersOf(family).map(function (tier) {
-        return { resolution: tier, upstream: family.upstreams[tier], enabled: true };
-      }),
-    });
-  }
-  return entries;
-}
-
-function defaultModelEntries() {
-  const entries = [];
-  for (const name of RAW_MODELS) {
-    const resolution = resolutionFromModelName(name, RAW_RESOLUTIONS);
-    const entry = { name: name, upstream: name, enabled: true };
-    if (resolution) entry.resolution = resolution;
-    entries.push(entry);
-  }
-  return entries;
-}
-
-// The declared default of `families` is the built-in catalogue, so the
-// configuration editor starts with every model the plugin would serve. The
-// arrays in settings are then the complete list: saving empty arrays really
-// means "publish nothing", which is what an administrator who removed every
-// row asked for.
-SETTINGS_SCHEMA.fields.families.default = defaultFamilyEntries();
-SETTINGS_SCHEMA.fields.models.default = defaultModelEntries();
+// `families` and `models` carry no built-in default catalogue: an unconfigured
+// plugin publishes no client model at all, and the overview and catalogue show
+// nothing until the administrator adds entries (or imports the models a bound
+// channel advertises). The arrays are always the complete list, so saving an
+// empty array means "publish nothing".
 
 // Reads the administrator configuration from a hook context. The arrays in
 // settings are the complete model list: a family row defines one grouped
 // client model and its resolution tiers, and a model row defines one
 // standalone client model forwarded to its own upstream name. An object
-// without those arrays is an unconfigured plugin and uses the built-in
-// catalogue.
+// without those arrays is an unconfigured plugin and publishes no model.
 function modelConfig(settings) {
   const source = isPlainObject(settings) ? settings : {};
   const families = {};
@@ -326,7 +239,7 @@ function modelConfig(settings) {
   const disabledModels = {};
   const rawResolutions = Object.assign({}, RAW_RESOLUTIONS);
 
-  const configuredFamilies = Array.isArray(source.families) ? source.families : defaultFamilyEntries();
+  const configuredFamilies = Array.isArray(source.families) ? source.families : [];
   for (const entry of configuredFamilies) {
     if (!isPlainObject(entry)) continue;
     const name = trimmed(entry.name);
@@ -358,7 +271,7 @@ function modelConfig(settings) {
     };
   }
 
-  const configuredModels = Array.isArray(source.models) ? source.models : defaultModelEntries();
+  const configuredModels = Array.isArray(source.models) ? source.models : [];
   for (const entry of configuredModels) {
     if (!isPlainObject(entry)) continue;
     const name = trimmed(entry.name);
@@ -595,10 +508,11 @@ export const meta = {
     en: "Meaicc video gateway: one model per family with per-resolution tiers",
     zh: "Meaicc 视频网关：同系列模型按分辨率归集调用",
   },
-  version: "1.2.0",
+  version: "1.3.0",
   author: { name: "Meaicc" },
-  // Every client model comes from the model configuration, whose schema
-  // defaults carry the full catalogue, so the plugin itself declares none.
+  // Every client model comes from the model configuration, which starts
+  // empty; the plugin itself declares none and serves no model until the
+  // administrator configures one.
   models: [],
   fetchMode: "per_task",
   baseUrl: "https://api.meaicc.com",

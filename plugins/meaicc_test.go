@@ -43,6 +43,119 @@ func callMeaiccPath(t *testing.T, plugin *jsplugin.LoadedPlugin, path []string, 
 	return decoded, nil
 }
 
+// meaiccCatalogueSettings is a full grouped-family configuration, standing in
+// for what an administrator saves in the model configuration. The plugin
+// itself publishes no model until settings configure one.
+func meaiccCatalogueSettings() map[string]any {
+	return map[string]any{
+		"families": []any{
+			map[string]any{
+				"name":              "seedance-2.0",
+				"defaultResolution": "720p",
+				"minSeconds":        4,
+				"maxSeconds":        15,
+				"tiers": []any{
+					map[string]any{"resolution": "480p", "upstream": "cc-sd2-480", "enabled": true},
+					map[string]any{"resolution": "720p", "upstream": "cc-sd2-720", "enabled": true},
+				},
+			},
+			map[string]any{
+				"name":              "seedance-2.0-fast",
+				"defaultResolution": "720p",
+				"minSeconds":        4,
+				"maxSeconds":        15,
+				"tiers": []any{
+					map[string]any{"resolution": "720p", "upstream": "cc-sd2-fast-720", "enabled": true},
+				},
+			},
+			map[string]any{
+				"name":              "seedance-2.0-mini",
+				"defaultResolution": "720p",
+				"minSeconds":        4,
+				"maxSeconds":        15,
+				"tiers": []any{
+					map[string]any{"resolution": "480p", "upstream": "cc-sd2-mini-480", "enabled": true},
+					map[string]any{"resolution": "720p", "upstream": "cc-sd2-mini-720", "enabled": true},
+				},
+			},
+			map[string]any{
+				"name":              "seedance-2.5",
+				"defaultResolution": "720p",
+				"minSeconds":        5,
+				"maxSeconds":        30,
+				"tiers": []any{
+					map[string]any{"resolution": "480p", "upstream": "cc-sd2.5-480", "enabled": true},
+					map[string]any{"resolution": "720p", "upstream": "cc-sd2.5-720", "enabled": true},
+					map[string]any{"resolution": "1080p", "upstream": "cc-sd2.5-1080", "enabled": true},
+					map[string]any{"resolution": "4k", "upstream": "cc-sd2.5-4k", "enabled": true},
+				},
+			},
+			map[string]any{
+				"name":              "seedance-2.5-flash",
+				"defaultResolution": "720p",
+				"minSeconds":        5,
+				"maxSeconds":        30,
+				"tiers": []any{
+					map[string]any{"resolution": "480p", "upstream": "cc-sd2.5-flash-480", "enabled": true},
+					map[string]any{"resolution": "720p", "upstream": "cc-sd2.5-flash-720", "enabled": true},
+				},
+			},
+			map[string]any{
+				"name":              "seedance-2.6",
+				"defaultResolution": "720p",
+				"minSeconds":        5,
+				"maxSeconds":        30,
+				"tiers": []any{
+					map[string]any{"resolution": "720p", "upstream": "cc-sd2.6-720", "enabled": true},
+					map[string]any{"resolution": "1080p", "upstream": "cc-sd2.6-1080", "enabled": true},
+					map[string]any{"resolution": "4k", "upstream": "cc-sd2.6-4k", "enabled": true},
+				},
+			},
+			map[string]any{
+				"name":              "seedance-2.6-flash",
+				"defaultResolution": "720p",
+				"minSeconds":        4,
+				"maxSeconds":        30,
+				"tiers": []any{
+					map[string]any{"resolution": "720p", "upstream": "cc-sd2.6-flash-720", "enabled": true},
+				},
+			},
+			map[string]any{
+				"name":              "happywan",
+				"defaultResolution": "720p",
+				"minSeconds":        4,
+				"maxSeconds":        45,
+				"tiers": []any{
+					map[string]any{"resolution": "480p", "upstream": "happywan-480", "enabled": true},
+					map[string]any{"resolution": "720p", "upstream": "happywan-720", "enabled": true},
+					map[string]any{"resolution": "1080p", "upstream": "happywan-1080", "enabled": true},
+				},
+			},
+			map[string]any{
+				"name":              "kling-4.5",
+				"defaultResolution": "1080p",
+				"minSeconds":        4,
+				"maxSeconds":        45,
+				"tiers": []any{
+					map[string]any{"resolution": "480p", "upstream": "cc-kling-4.5-480", "enabled": true},
+					map[string]any{"resolution": "1080p", "upstream": "cc-kling-4.5-1080", "enabled": true},
+				},
+			},
+			map[string]any{
+				"name":              "wan-3",
+				"defaultResolution": "720p",
+				"minSeconds":        5,
+				"maxSeconds":        30,
+				"tiers": []any{
+					map[string]any{"resolution": "720p", "upstream": "w3-c1", "enabled": true},
+					map[string]any{"resolution": "1080p", "upstream": "w3-p-c1", "enabled": true},
+				},
+			},
+		},
+		"models": []any{},
+	}
+}
+
 func meaiccSubmit(t *testing.T, plugin *jsplugin.LoadedPlugin, model string, requestBody map[string]any) map[string]any {
 	t.Helper()
 	return callMeaicc(t, plugin, "buildSubmitRequest", map[string]any{
@@ -52,6 +165,7 @@ func meaiccSubmit(t *testing.T, plugin *jsplugin.LoadedPlugin, model string, req
 		"upstreamModel": model,
 		"action":        "text_to_video",
 		"requestBody":   requestBody,
+		"settings":      meaiccCatalogueSettings(),
 	})
 }
 
@@ -61,6 +175,7 @@ func meaiccUsage(t *testing.T, plugin *jsplugin.LoadedPlugin, model string, requ
 		"model":         model,
 		"upstreamModel": model,
 		"requestBody":   requestBody,
+		"settings":      meaiccCatalogueSettings(),
 	})
 }
 
@@ -151,6 +266,7 @@ func TestMeaiccRejectsTierTheFamilyDoesNotOffer(t *testing.T) {
 			"prompt":     "a cat",
 			"resolution": "4k",
 		},
+		"settings": meaiccCatalogueSettings(),
 	})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "seedance-2.0 does not offer resolution 4k")
@@ -170,6 +286,7 @@ func TestMeaiccRejectsSecondsOutsideFamilyWindow(t *testing.T) {
 			"prompt":  "a cat",
 			"seconds": 30,
 		},
+		"settings": meaiccCatalogueSettings(),
 	})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "seconds must be between 4 and 15 for seedance-2.0")
@@ -218,12 +335,14 @@ func TestMeaiccChannelMappingOverridesFamilyTier(t *testing.T) {
 			"prompt":  "a cat",
 			"seconds": 5,
 		},
+		"settings": meaiccCatalogueSettings(),
 	})
 	assert.Equal(t, "cc-sd2.5-1080", submit["rewriteModel"])
 	usage := callMeaicc(t, plugin, "extractUsage", map[string]any{
 		"model":         "seedance-2.5",
 		"upstreamModel": "cc-sd2.5-1080",
 		"requestBody":   map[string]any{"prompt": "a cat", "seconds": 5},
+		"settings":      meaiccCatalogueSettings(),
 	})
 	assert.Equal(t, "1080p", usage["resolution"])
 }
@@ -243,6 +362,7 @@ func TestMeaiccMultipartSubmitReplacesModelPart(t *testing.T) {
 			"resolution": "480p",
 		},
 		"files": []any{map[string]any{"ref": "request_file:input_reference", "field": "input_reference", "filename": "first.png"}},
+		"settings": meaiccCatalogueSettings(),
 	})
 	assert.Equal(t, "multipart", submit["bodyType"])
 	assert.Equal(t, "cc-sd2.5-480", submit["rewriteModel"])
@@ -350,6 +470,7 @@ func TestMeaiccFastAnd26FamiliesGroupByResolution(t *testing.T) {
 			"prompt":     "a cat",
 			"resolution": "1080p",
 		},
+		"settings": meaiccCatalogueSettings(),
 	})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "seedance-2.0-fast does not offer resolution 1080p")
@@ -466,25 +587,33 @@ func meaiccProfileTiers(t *testing.T, object map[string]any, model string) []str
 func TestMeaiccDeclaresNoModelsOfItsOwn(t *testing.T) {
 	plugin := newMeaiccPlugin(t)
 	assert.Empty(t, plugin.Meta.Models, "every client model comes from the model configuration")
-	assert.NotNil(t, plugin.Meta.Settings, "the configuration schema carries the default catalogue")
+	assert.NotNil(t, plugin.Meta.Settings, "the configuration schema drives the published models")
 	assert.Empty(t, plugin.Meta.UsageProfiles)
 	assert.Empty(t, plugin.Meta.RequestSchema)
 }
 
-func TestMeaiccDefaultSettingsPublishTheWholeCatalogue(t *testing.T) {
+// An unconfigured plugin, or one whose configuration clears every row, must
+// publish nothing: the overview and the model catalogue start empty and only
+// list what the administrator configured.
+func TestMeaiccDefaultSettingsPublishNoModels(t *testing.T) {
 	object := meaiccApply(t, map[string]any{})
-	models := meaiccDerivedModels(t, map[string]any{})
-	assert.Len(t, models, 63, "10 grouped families plus 53 passthrough models")
+	assert.Empty(t, meaiccDerivedModels(t, map[string]any{}))
+	assert.Empty(t, meaiccDerivedModels(t, nil))
+	profiles, _ := object["usageProfiles"].([]any)
+	assert.Empty(t, profiles)
+	schema, _ := object["requestSchema"].(map[string]any)
+	assert.Empty(t, schema)
+}
+
+func TestMeaiccCatalogueSettingsPublishEveryConfiguredFamily(t *testing.T) {
+	object := meaiccApply(t, meaiccCatalogueSettings())
+	models := meaiccDerivedModels(t, meaiccCatalogueSettings())
+	assert.Len(t, models, 10, "one client model per configured family")
 	assert.Contains(t, models, "seedance-2.5")
 	assert.Contains(t, models, "seedance-2.0-fast")
-	assert.Contains(t, models, "cc-sd2-720")
 	assert.Equal(t, []string{"480p", "720p", "1080p", "4k"}, meaiccProfileTiers(t, object, "seedance-2.5"))
 	assert.Equal(t, []string{"720p"}, meaiccProfileTiers(t, object, "seedance-2.0-fast"))
-	assert.Equal(t, []string{"720p"}, meaiccProfileTiers(t, object, "cc-sd2-720"),
-		"a passthrough model is priced at the single resolution its upstream name carries")
 
-	profiles, _ := object["usageProfiles"].([]any)
-	assert.Len(t, profiles, 63, "every published model carries its own profile")
 	schema, _ := object["requestSchema"].(map[string]any)
 	family, _ := schema["seedance-2.5"].([]any)
 	require.Len(t, family, 4)
@@ -496,8 +625,6 @@ func TestMeaiccDefaultSettingsPublishTheWholeCatalogue(t *testing.T) {
 	}
 	resolution := parameters["resolution"]
 	assert.Equal(t, "720p", resolution["default"])
-	_, hasRawSchema := schema["cc-sd2-720"]
-	assert.False(t, hasRawSchema, "passthrough models accept the free-form video body")
 }
 
 func TestMeaiccApplySettingsIsTheCompleteModelList(t *testing.T) {
@@ -511,20 +638,21 @@ func TestMeaiccApplySettingsIsTheCompleteModelList(t *testing.T) {
 }
 
 // The configuration editor starts from the schema defaults, so a save that
-// changes nothing must republish exactly the catalogue an unconfigured plugin
-// serves. Otherwise opening the editor and pressing Save would wipe the models.
-func TestMeaiccSchemaDefaultsReplayTheCatalogue(t *testing.T) {
+// changes nothing must republish exactly what an unconfigured plugin serves.
+// Both are empty: opening the editor and pressing Save must not invent models.
+func TestMeaiccSchemaDefaultsReplayTheEmptyCatalogue(t *testing.T) {
 	plugin := newMeaiccPlugin(t)
-	require.NotNil(t, plugin.Meta.Settings, "the configuration schema carries the default catalogue")
+	require.NotNil(t, plugin.Meta.Settings, "the configuration schema carries no default models")
 	defaults := plugin.Meta.SettingsDefaults()
-	require.Len(t, defaults["families"], 10)
-	require.Len(t, defaults["models"], 53)
+	families, _ := defaults["families"].([]any)
+	models, _ := defaults["models"].([]any)
+	require.Empty(t, families)
+	require.Empty(t, models)
 
 	unconfigured := meaiccApply(t, nil)
 	replayed := meaiccApply(t, defaults)
-	assert.ElementsMatch(t, meaiccDerivedModels(t, nil), meaiccDerivedModels(t, defaults),
-		"saving the schema defaults must not change the published models")
-	assert.Len(t, meaiccDerivedModels(t, defaults), 63)
+	assert.Empty(t, meaiccDerivedModels(t, nil))
+	assert.Empty(t, meaiccDerivedModels(t, defaults))
 	assert.Equal(t, unconfigured["usageProfiles"], replayed["usageProfiles"])
 	assert.Equal(t, unconfigured["requestSchema"], replayed["requestSchema"])
 }

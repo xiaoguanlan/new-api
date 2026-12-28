@@ -7462,6 +7462,12 @@
     "Min seconds": "最短时长（秒）",
     "Max seconds": "最长时长（秒）",
     "These entries are the complete standalone model list; remove a row to stop publishing that model.": "这些条目构成完整的独立模型列表，删除某行即停止发布该模型。",
-    "Every model published by this configuration needs its own price before it can be called.": "此配置发布的每个模型都需要单独设置价格后才能调用。"
+    "Every model published by this configuration needs its own price before it can be called.": "此配置发布的每个模型都需要单独设置价格后才能调用。",
+    "Clear all configured models": "一键清除已配置模型",
+    "Cleared all configured models": "已清除全部已配置模型",
+    "Configure all fetched models": "一键配置拉取的全部模型",
+    "Configured {{count}} fetched models": "已配置 {{count}} 个拉取的模型",
+    "All fetched models are already configured": "拉取的模型均已配置",
+    "Adds every fetched model row and saves the settings.": "将拉取到的全部模型添加为模型行并立即保存设置。"
   }
 }

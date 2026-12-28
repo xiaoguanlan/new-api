@@ -261,6 +261,25 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView }) {
     onError: (error) => handleServerError(error),
   })
 
+  // Clearing the catalogue drops both the standalone rows and every family,
+  // so the plugin publishes nothing until models are configured again.
+  const clearModelsMutation = useMutation({
+    mutationFn: () =>
+      updateTaskPluginSettings(props.view.plugin_key, {
+        ...draft,
+        models: [],
+        families: [],
+      }),
+    onSuccess: (view) => {
+      setDraft({ ...view.settings })
+      setModels([])
+      setFamilies([])
+      toast.success(t('Cleared all configured models'))
+      invalidate()
+    },
+    onError: (error) => handleServerError(error),
+  })
+
   const channelsQuery = useQuery({
     queryKey: ['task-plugin-settings-channels', props.view.plugin_key],
     queryFn: () => getChannels({ p: 1, page_size: 100 }),
@@ -285,6 +304,48 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView }) {
     },
     onError: (error) => handleServerError(error),
   })
+
+  const applySyncMutation = useMutation({
+    mutationFn: (payload: { models: ModelEntry[]; added: number }) =>
+      updateTaskPluginSettings(props.view.plugin_key, {
+        ...draft,
+        models: toModels(payload.models),
+        families: toFamilies(families),
+      }),
+    onSuccess: (view, payload) => {
+      setDraft({ ...view.settings })
+      setModels(readModels(view.settings.models))
+      setFamilies(readFamilies(view.settings.families))
+      toast.success(
+        t('Configured {{count}} fetched models', { count: payload.added })
+      )
+      invalidate()
+    },
+    onError: (error) => handleServerError(error),
+  })
+
+  const applySyncedModels = () => {
+    const configured = new Set(
+      models.map((entry) => entry.upstream.trim()).filter(Boolean)
+    )
+    const additions = syncModels
+      .map((upstream) => upstream.trim())
+      .filter((upstream) => upstream && !configured.has(upstream))
+      .map((upstream) => ({
+        id: nextRowId(),
+        name: upstream,
+        upstream,
+        resolution: '',
+        enabled: true,
+      }))
+    if (additions.length === 0) {
+      toast.info(t('All fetched models are already configured'))
+      return
+    }
+    const next = [...models, ...additions]
+    setModels(next)
+    applySyncMutation.mutate({ models: next, added: additions.length })
+  }
 
   const extraFields = Object.entries(props.view.schema?.fields ?? {}).filter(
     ([name]) => name !== 'models' && name !== 'families'
@@ -791,25 +852,46 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView }) {
           </Button>
         </div>
         {syncModels.length > 0 && (
-          <div className='flex flex-wrap gap-2'>
-            {syncModels.map((model) => (
-              <span
-                key={model}
-                className='flex items-center gap-1 rounded-md border px-2 py-1 text-xs'
+          <div className='space-y-2'>
+            <div className='flex flex-wrap items-center gap-2'>
+              <Button
+                type='button'
+                variant='outline'
+                size='sm'
+                disabled={
+                  applySyncMutation.isPending ||
+                  saveMutation.isPending ||
+                  resetMutation.isPending
+                }
+                onClick={applySyncedModels}
               >
-                <span className='max-w-64 truncate font-mono'>{model}</span>
-                <CopyButton value={model} className='size-6' />
-                <Button
-                  type='button'
-                  variant='ghost'
-                  size='sm'
-                  className='h-6 px-1'
-                  onClick={() => addSyncedModel(model)}
-                >
-                  <Plus aria-hidden='true' />
-                </Button>
+                <Plus aria-hidden='true' />
+                {t('Configure all fetched models')}
+              </Button>
+              <span className='text-muted-foreground text-xs'>
+                {t('Adds every fetched model row and saves the settings.')}
               </span>
-            ))}
+            </div>
+            <div className='flex flex-wrap gap-2'>
+              {syncModels.map((model) => (
+                <span
+                  key={model}
+                  className='flex items-center gap-1 rounded-md border px-2 py-1 text-xs'
+                >
+                  <span className='max-w-64 truncate font-mono'>{model}</span>
+                  <CopyButton value={model} className='size-6' />
+                  <Button
+                    type='button'
+                    variant='ghost'
+                    size='sm'
+                    className='h-6 px-1'
+                    onClick={() => addSyncedModel(model)}
+                  >
+                    <Plus aria-hidden='true' />
+                  </Button>
+                </span>
+              ))}
+            </div>
           </div>
         )}
       </section>
@@ -833,6 +915,21 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView }) {
       )}
 
       <div className='flex flex-wrap items-center justify-end gap-2'>
+        <Button
+          type='button'
+          variant='outline'
+          className='text-destructive'
+          disabled={
+            clearModelsMutation.isPending ||
+            saveMutation.isPending ||
+            resetMutation.isPending ||
+            (models.length === 0 && families.length === 0)
+          }
+          onClick={() => clearModelsMutation.mutate()}
+        >
+          <Trash2 aria-hidden='true' />
+          {t('Clear all configured models')}
+        </Button>
         <Button
           type='button'
           variant='ghost'

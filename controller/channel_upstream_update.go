@@ -363,6 +363,45 @@ func getFetchModelsResponseBody(method string, requestURL string, channel *model
 	return io.ReadAll(response.Body)
 }
 
+// fetchTaskPluginUpstreamModelIDs asks the gateway behind a task plugin channel
+// which models it currently advertises, so the administrator can map those
+// upstream names in the model configuration. A plugin channel without a base
+// URL, or whose upstream does not answer the OpenAI models endpoint, keeps the
+// list the bound plugins declare.
+func fetchTaskPluginUpstreamModelIDs(channel *model.Channel) ([]string, error) {
+	declared, declaredErr := taskPluginDeclaredModels(channel)
+	baseURL := strings.TrimSpace(channel.GetBaseURL())
+	if baseURL == "" {
+		return declared, declaredErr
+	}
+	key, _, apiErr := channel.GetNextEnabledKey()
+	if apiErr != nil {
+		if declaredErr == nil && len(declared) > 0 {
+			return declared, nil
+		}
+		return nil, fmt.Errorf("failed to get channel key: %w", apiErr)
+	}
+	key = strings.TrimSpace(key)
+	requestURL := strings.TrimRight(baseURL, "/") + "/v1/models"
+
+	headers, err := buildFetchModelsHeaders(channel, key)
+	if err != nil {
+		return nil, sanitizeFetchModelsError(err, key)
+	}
+	body, err := getFetchModelsResponseBody(http.MethodGet, requestURL, channel, headers)
+	if err == nil {
+		models, parseErr := parseOpenAIModelIDs(body)
+		if parseErr == nil {
+			return models, nil
+		}
+		err = parseErr
+	}
+	if declaredErr == nil && len(declared) > 0 {
+		return declared, nil
+	}
+	return nil, sanitizeFetchModelsError(err, key)
+}
+
 // taskPluginDeclaredModels is the model list a plugin-bound channel can serve
 // when its upstream does not expose a live catalogue. A New API channel may
 // bind several plugins, so every binding contributes its declared models.
@@ -385,7 +424,7 @@ func taskPluginDeclaredModels(channel *model.Channel) ([]string, error) {
 
 func fetchChannelUpstreamModelIDs(channel *model.Channel) ([]string, error) {
 	if channel.Type == constant.ChannelTypeTaskPlugin {
-		return taskPluginDeclaredModels(channel)
+		return fetchTaskPluginUpstreamModelIDs(channel)
 	}
 	baseURL := constant.GetChannelBaseURL(channel.Type)
 	if channel.GetBaseURL() != "" {

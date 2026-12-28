@@ -7462,6 +7462,12 @@
     "Min seconds": "Min seconds",
     "Max seconds": "Max seconds",
     "These entries are the complete standalone model list; remove a row to stop publishing that model.": "These entries are the complete standalone model list; remove a row to stop publishing that model.",
-    "Every model published by this configuration needs its own price before it can be called.": "Every model published by this configuration needs its own price before it can be called."
+    "Every model published by this configuration needs its own price before it can be called.": "Every model published by this configuration needs its own price before it can be called.",
+    "Clear all configured models": "Clear all configured models",
+    "Cleared all configured models": "Cleared all configured models",
+    "Configure all fetched models": "Configure all fetched models",
+    "Configured {{count}} fetched models": "Configured {{count}} fetched models",
+    "All fetched models are already configured": "All fetched models are already configured",
+    "Adds every fetched model row and saves the settings.": "Adds every fetched model row and saves the settings."
   }
 }

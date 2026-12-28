@@ -21,6 +21,8 @@ import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 
+import { getChannels } from '@/features/channels/api'
+
 import { TaskPluginSettingsPanel } from '../components/task-plugin-settings-panel'
 import type { TaskPluginSettingsView } from '../types'
 
@@ -264,5 +266,77 @@ describe('TaskPluginSettingsPanel', () => {
     ]
     expect(settings.families[0].minSeconds).toBe(5)
     expect(settings.families[0].maxSeconds).toBe(45)
+  })
+
+  test('clearing all configured models drops every model and family in one click', async () => {
+    vi.mocked(updateTaskPluginSettings).mockResolvedValue(
+      makeView({
+        settings: { models: [], families: [], note: 'hello' },
+        derived_models: [],
+      })
+    )
+    renderPanel(makeView())
+    const user = userEvent.setup()
+
+    await user.click(
+      await screen.findByRole('button', {
+        name: 'Clear all configured models',
+      })
+    )
+
+    const [key, settings] = vi.mocked(updateTaskPluginSettings).mock
+      .calls[0] as [string, { models: unknown[]; families: unknown[] }]
+    expect(key).toBe('meaicc')
+    expect(settings.models).toEqual([])
+    expect(settings.families).toEqual([])
+  })
+
+  test('one click configures every fetched upstream model and saves it', async () => {
+    vi.mocked(getChannels).mockResolvedValueOnce({
+      success: true,
+      data: {
+        items: [
+          {
+            id: 21,
+            name: 'ccapi',
+            setting: JSON.stringify({ task_plugin_key: 'meaicc' }),
+          },
+        ],
+      },
+    } as never)
+    vi.mocked(fetchTaskPluginUpstreamModels).mockResolvedValue([
+      'cc-sd2.6-720',
+      'cc-sd2.6-1080',
+    ])
+    vi.mocked(updateTaskPluginSettings).mockResolvedValue(makeView())
+    renderPanel(makeView())
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('combobox', { name: 'Channel' }))
+    await user.click(await screen.findByRole('option', { name: 'ccapi' }))
+    await user.click(screen.getByRole('button', { name: 'Fetch' }))
+    await user.click(
+      await screen.findByRole('button', { name: 'Configure all fetched models' })
+    )
+
+    const [, settings] = vi.mocked(updateTaskPluginSettings).mock.calls[0] as [
+      string,
+      { models: Record<string, unknown>[] },
+    ]
+    // "cc-sd2.6-720" is already mapped by the stored row, so only the missing
+    // upstream name becomes a new row.
+    expect(settings.models).toEqual([
+      {
+        name: 'my-model',
+        upstream: 'cc-sd2.6-720',
+        resolution: '720p',
+        enabled: true,
+      },
+      {
+        name: 'cc-sd2.6-1080',
+        upstream: 'cc-sd2.6-1080',
+        enabled: true,
+      },
+    ])
   })
 })
