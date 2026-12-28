@@ -291,6 +291,9 @@ func SetApiRouter(router *gin.Engine) {
 			taskPluginRoute.POST("/:key/activate", controller.ActivateTaskPlugin)
 			taskPluginRoute.POST("/:key/status", controller.SetTaskPluginStatus)
 			taskPluginRoute.POST("/:key/dryrun", controller.DryRunTaskPlugin)
+			taskPluginRoute.GET("/:key/settings", controller.GetTaskPluginSettings)
+			taskPluginRoute.PUT("/:key/settings", controller.PutTaskPluginSettings)
+			taskPluginRoute.POST("/:key/upstream_models", controller.FetchTaskPluginUpstreamModels)
 			taskPluginRoute.DELETE("/:key/versions/:version", controller.DeleteTaskPluginVersion)
 		}
 		handlePermissionRoute(apiRouter.Group("", middleware.AdminAuth()), http.MethodGet, "/task_plugin_options", authz.TaskPluginBind, controller.GetTaskPluginOptions)

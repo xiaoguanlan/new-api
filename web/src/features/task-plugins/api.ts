@@ -25,6 +25,7 @@ import type {
   TaskPluginDetail,
   TaskPluginListItem,
   TaskPluginRecord,
+  TaskPluginSettingsView,
   TaskPluginUsage,
   TaskPluginDryRunRequest,
 } from './types'
@@ -199,4 +200,50 @@ export async function setTaskPluginEnabledOption(enabled: boolean) {
     mutationConfig
   )
   requireSuccess(response.data)
+}
+
+export async function getTaskPluginSettings(key: string) {
+  const response = await api.get<ApiResponse<TaskPluginSettingsView>>(
+    `/api/plugin/task/${encodeURIComponent(key)}/settings`
+  )
+  return requireSuccess(response.data)
+}
+
+/**
+ * Saves the administrator configuration of one plugin. A draft that the
+ * plugin's own applySettings cannot apply, or that collides with another
+ * plugin's models, is rejected by the server before anything is stored.
+ */
+export async function updateTaskPluginSettings(
+  key: string,
+  settings: Record<string, unknown>
+) {
+  const response = await api.put<ApiResponse<TaskPluginSettingsView>>(
+    `/api/plugin/task/${encodeURIComponent(key)}/settings`,
+    { settings },
+    mutationConfig
+  )
+  return requireSuccess(response.data)
+}
+
+export async function resetTaskPluginSettings(key: string) {
+  const response = await api.put<ApiResponse<TaskPluginSettingsView>>(
+    `/api/plugin/task/${encodeURIComponent(key)}/settings`,
+    { reset: true },
+    mutationConfig
+  )
+  return requireSuccess(response.data)
+}
+
+/** Fetches the models one bound channel's upstream currently advertises. */
+export async function fetchTaskPluginUpstreamModels(
+  key: string,
+  channelId: number
+) {
+  const response = await api.post<ApiResponse<{ models: string[] }>>(
+    `/api/plugin/task/${encodeURIComponent(key)}/upstream_models`,
+    { channel_id: channelId },
+    mutationConfig
+  )
+  return requireSuccess(response.data).models ?? []
 }

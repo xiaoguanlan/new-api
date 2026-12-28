@@ -107,10 +107,57 @@ type Meta struct {
 	UsageExamples        []UsageExample                `json:"usageExamples,omitempty"`
 	UsageProfiles        []UsageProfile                `json:"usageProfiles,omitempty"`
 	RequestSchema        map[string][]RequestParameter `json:"requestSchema,omitempty"`
+	// Settings declares the administrator-editable configuration this plugin
+	// accepts. The host stores and validates it but never interprets it: only
+	// the plugin's own hooks decide what the values mean.
+	Settings *SettingsSchema `json:"settings,omitempty"`
 	// NoConstantCharge hides the fixed per-request charge from the visual task
 	// pricing editor: the plugin bills only for metered usage.
 	NoConstantCharge bool     `json:"noConstantCharge,omitempty"`
 	Auth             AuthMeta `json:"auth"`
+}
+
+// SettingsFieldType names the JSON value type of one settings field.
+const (
+	SettingsTypeString  = "string"
+	SettingsTypeNumber  = "number"
+	SettingsTypeBoolean = "boolean"
+	SettingsTypeEnum    = "enum"
+	SettingsTypeObject  = "object"
+	SettingsTypeArray   = "array"
+)
+
+// SettingsSchema is the declarative shape of a plugin's administrator-provided
+// configuration. Settings are data, never code: the host validates them here
+// and passes them to hooks as ctx.settings.
+type SettingsSchema struct {
+	// Fields maps a top-level settings key to its declaration. At least one
+	// field is required so an enabled schema always has an editable shape.
+	Fields map[string]SettingsField `json:"fields"`
+}
+
+// SettingsField declares one editable settings member.
+type SettingsField struct {
+	Type        string        `json:"type"`
+	Description LocalizedText `json:"description,omitempty"`
+	// Required rejects a saved object that omits the key.
+	Required bool `json:"required,omitempty"`
+	// Enum lists the accepted values of an enum field.
+	Enum []string `json:"enum,omitempty"`
+	// Minimum/Maximum bound a number field.
+	Minimum *float64 `json:"minimum,omitempty"`
+	Maximum *float64 `json:"maximum,omitempty"`
+	// MaxLength bounds a string field in characters.
+	MaxLength *int `json:"maxLength,omitempty"`
+	// Item lists the field declaration of every array element. Array settings
+	// are arrays of objects only, because that is the shape the admin editor
+	// renders; a plain scalar list stays one string field.
+	Item *SettingsField `json:"item,omitempty"`
+	// Fields declares the members of an object field or of each array item.
+	Fields map[string]SettingsField `json:"fields,omitempty"`
+	// Default is the value the admin editor starts from before the
+	// administrator saves settings. It must match the declared shape.
+	Default any `json:"default,omitempty"`
 }
 
 // Upstream kinds a plugin driver can address. Every driver speaks to its
@@ -248,6 +295,19 @@ type RequestParameter struct {
 type LoadedPlugin struct {
 	Meta   Meta
 	Engine *Engine
+	// Settings is the administrator configuration this plugin currently runs
+	// with. It is empty for a plugin without meta.settings. Hooks receive a
+	// JSON copy as ctx.settings; Meta already reflects its derivation.
+	Settings map[string]any
+}
+
+// ActiveSettings returns the settings hooks receive. The map belongs to the
+// published plugin snapshot and must not be modified.
+func (p *LoadedPlugin) ActiveSettings() map[string]any {
+	if p == nil {
+		return nil
+	}
+	return p.Settings
 }
 
 // UsesSubmitEventDelta reports whether SSE submissions go through
@@ -293,20 +353,34 @@ type Registry struct {
 	override        map[string]*LoadedPlugin
 	activeOverride  map[string]*LoadedPlugin
 	disabledFactory map[string]struct{}
-	masterEnabled   atomic.Bool
-	generation      atomic.Pointer[RoutingGeneration]
-	preparer        RoutingGenerationPreparer
-	routingErrors   map[string]string
-	lastRebuildErr  string
-	lastRebuild     RoutingRebuildOutcome
+	// settings holds the administrator configuration per plugin key. It is
+	// applied to both layers whenever a generation is prepared, so a plugin
+	// update keeps the settings the administrator already saved.
+	settings       map[string]map[string]any
+	settingsErrors map[string]string
+	// effectiveFactory and effectiveOverride are the layers after settings
+	// derivation: what the published generation and the administration views
+	// read. factory and override stay the compiled base plugins.
+	effectiveFactory  map[string]*LoadedPlugin
+	effectiveOverride map[string]*LoadedPlugin
+	masterEnabled     atomic.Bool
+	generation        atomic.Pointer[RoutingGeneration]
+	preparer          RoutingGenerationPreparer
+	routingErrors     map[string]string
+	lastRebuildErr    string
+	lastRebuild       RoutingRebuildOutcome
 }
 
 func NewRegistry() *Registry {
 	registry := &Registry{
-		factory:        make(map[string]*LoadedPlugin),
-		override:       make(map[string]*LoadedPlugin),
-		activeOverride: make(map[string]*LoadedPlugin),
-		routingErrors:  make(map[string]string),
+		factory:           make(map[string]*LoadedPlugin),
+		override:          make(map[string]*LoadedPlugin),
+		activeOverride:    make(map[string]*LoadedPlugin),
+		effectiveFactory:  make(map[string]*LoadedPlugin),
+		effectiveOverride: make(map[string]*LoadedPlugin),
+		settings:          make(map[string]map[string]any),
+		settingsErrors:    make(map[string]string),
+		routingErrors:     make(map[string]string),
 	}
 	registry.masterEnabled.Store(true)
 	generation, _ := buildRoutingGeneration(registry.factory, registry.override, 0)
@@ -747,6 +821,16 @@ func (r *Registry) prepareGeneration(
 	tolerateConflicts bool,
 	retainCurrent map[string]struct{},
 ) (*RoutingGeneration, map[string]string, error) {
+	// Settings are applied here, on every generation, so a plugin's derived
+	// models and usage metadata stay consistent with what its hooks receive.
+	derivedFactory, derivedOverride, settingsErrors := derivePluginsWithSettings(factory, override, r.settings)
+	factory, override = derivedFactory, derivedOverride
+	r.settingsErrors = settingsErrors
+	// The derived layers are what the administration views describe. They are
+	// recorded before routing applies its filters, because the list and the
+	// binding options must still show a plugin whose master switch or factory
+	// key is off; disabling it there is what hides it from routing only.
+	r.effectiveFactory, r.effectiveOverride = factory, override
 	if !r.masterEnabled.Load() {
 		factory = map[string]*LoadedPlugin{}
 		override = map[string]*LoadedPlugin{}
@@ -770,6 +854,7 @@ func (r *Registry) prepareGeneration(
 	if err != nil {
 		return nil, nil, err
 	}
+	maps.Copy(routingErrors, settingsErrors)
 	if r.preparer != nil {
 		prepared, prepareErr := r.preparer(generation, current)
 		if prepareErr != nil {
@@ -886,16 +971,26 @@ func (r *Registry) Snapshot() RegistrySnapshot {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
+	// The list describes the derived metadata where the plugin is routable, and
+	// falls back to the base metadata for a plugin routing currently filters
+	// out (a disabled factory key, or the master switch being off) so the
+	// administration can still see and re-enable it.
+	effectiveMeta := func(key string, base *LoadedPlugin, effective map[string]*LoadedPlugin) Meta {
+		if plugin, ok := effective[key]; ok {
+			return cloneMeta(plugin.Meta)
+		}
+		return cloneMeta(base.Meta)
+	}
 	snapshot := RegistrySnapshot{
 		Factory:         make([]Meta, 0, len(r.factory)),
 		Override:        make([]Meta, 0, len(r.override)),
 		DisabledFactory: make([]string, 0, len(r.disabledFactory)),
 	}
-	for _, plugin := range r.factory {
-		snapshot.Factory = append(snapshot.Factory, cloneMeta(plugin.Meta))
+	for key, plugin := range r.factory {
+		snapshot.Factory = append(snapshot.Factory, effectiveMeta(key, plugin, r.effectiveFactory))
 	}
-	for _, plugin := range r.override {
-		snapshot.Override = append(snapshot.Override, cloneMeta(plugin.Meta))
+	for key, plugin := range r.override {
+		snapshot.Override = append(snapshot.Override, effectiveMeta(key, plugin, r.effectiveOverride))
 	}
 	for key := range r.disabledFactory {
 		snapshot.DisabledFactory = append(snapshot.DisabledFactory, key)
@@ -1046,6 +1141,135 @@ func clonePluginMap(source map[string]*LoadedPlugin) map[string]*LoadedPlugin {
 	return clone
 }
 
+// ResetSettings replaces the whole stored configuration layer and republishes
+// the routing generation once. A key whose stored object no longer validates
+// is reported in the returned error map and keeps its base metadata, so the
+// administrator sees the problem without the plugin going silent.
+func (r *Registry) ResetSettings(settings map[string]map[string]any) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.settings = cloneSettingsMap(settings)
+	retainCurrent := pluginMapKeys(r.override)
+	generation, routingErrors, err := r.prepareGeneration(filterDisabledFactory(r.factory, r.disabledFactory), r.override, true, retainCurrent)
+	if err != nil {
+		r.recordRebuildFailure(err)
+		return err
+	}
+	r.publishGeneration(generation, routingErrors, r.resolveActiveOverrides(generation, r.override))
+	if len(r.settingsErrors) > 0 {
+		return fmt.Errorf("%s", sortedErrorSummary(r.settingsErrors))
+	}
+	return nil
+}
+
+// PluginSettings returns the stored configuration of one plugin.
+func (r *Registry) PluginSettings(key string) map[string]any {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return cloneSettings(r.settings[key])
+}
+
+// BasePlugin returns the compiled plugin for key without any stored settings
+// applied. Callers that validate or display a settings draft must use it: the
+// derived metadata already contains the models the current draft adds.
+func (r *Registry) BasePlugin(key string) (*LoadedPlugin, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if plugin, ok := r.override[key]; ok {
+		return plugin, true
+	}
+	plugin, ok := r.factory[key]
+	return plugin, ok
+}
+
+// ValidateSettingsChange checks a candidate configuration for one plugin
+// against the plugin's schema and every other plugin's published models. It
+// publishes nothing, so the caller can report a conflict before persisting.
+func (r *Registry) ValidateSettingsChange(key string, values map[string]any) (*LoadedPlugin, error) {
+	base, ok := r.BasePlugin(key)
+	if !ok {
+		return nil, fmt.Errorf("task plugin %q is not registered", key)
+	}
+	if base.Meta.Settings == nil {
+		return nil, fmt.Errorf("plugin %s does not accept settings", key)
+	}
+	derived, err := DerivePluginSettings(base, values)
+	if err != nil {
+		return nil, err
+	}
+	derived.Settings = cloneSettings(values)
+	if err = r.validateDerivedPlugin(derived); err != nil {
+		return nil, err
+	}
+	return derived, nil
+}
+
+// validateDerivedPlugin builds a candidate routing generation from the
+// published plugins with derived replacing its key, and reports a model,
+// channel type or route conflict without publishing anything.
+func (r *Registry) validateDerivedPlugin(derived *LoadedPlugin) error {
+	r.mu.RLock()
+	factory := clonePluginMap(r.factory)
+	override := clonePluginMap(r.override)
+	settings := cloneSettingsMap(r.settings)
+	disabled := make(map[string]struct{}, len(r.disabledFactory))
+	maps.Copy(disabled, r.disabledFactory)
+	r.mu.RUnlock()
+
+	key := derived.Meta.Key
+	_, inOverride := override[key]
+	_, inFactory := factory[key]
+	if !inOverride && !inFactory {
+		return fmt.Errorf("task plugin %q is not registered", key)
+	}
+	// Every other plugin keeps the settings it already runs with, so a shared
+	// model collision with a configured plugin is still detected. The candidate
+	// replaces its own key with the derived plugin, so its draft is not applied
+	// on top of the stored configuration a second time.
+	delete(settings, key)
+	derivedFactory, derivedOverride, _ := derivePluginsWithSettings(factory, override, settings)
+	for _, layer := range []map[string]*LoadedPlugin{derivedFactory, derivedOverride} {
+		if _, exists := layer[key]; exists {
+			layer[key] = derived
+		}
+	}
+	_, err := buildRoutingGeneration(filterDisabledFactory(derivedFactory, disabled), derivedOverride, 0)
+	return err
+}
+
+// SettingsErrors returns why a stored configuration could not be applied.
+func (r *Registry) SettingsErrors() map[string]string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	errorsCopy := make(map[string]string, len(r.settingsErrors))
+	maps.Copy(errorsCopy, r.settingsErrors)
+	return errorsCopy
+}
+
+func cloneSettingsMap(source map[string]map[string]any) map[string]map[string]any {
+	clone := make(map[string]map[string]any, len(source))
+	for key, values := range source {
+		if len(values) == 0 {
+			continue
+		}
+		clone[key] = cloneSettings(values)
+	}
+	return clone
+}
+
+func sortedErrorSummary(errorsByKey map[string]string) string {
+	keys := make([]string, 0, len(errorsByKey))
+	for key := range errorsByKey {
+		keys = append(keys, key)
+	}
+	slices.Sort(keys)
+	parts := make([]string, 0, len(keys))
+	for _, key := range keys {
+		parts = append(parts, key+": "+errorsByKey[key])
+	}
+	return strings.Join(parts, "; ")
+}
+
 func samePluginMap(left, right map[string]*LoadedPlugin) bool {
 	if len(left) != len(right) {
 		return false
@@ -1099,7 +1323,7 @@ func decodeMeta(value any) (Meta, error) {
 	}
 	for field := range object {
 		switch field {
-		case "requiredCapabilities", "submitResponseTypes", "sortPriority", "website", "apiVersion", "key", "name", "icon", "description", "version", "author", "baseUrl", "channelTypes", "channelType", "compatibleChannelTypes", "models", "fetchMode", "allowedHosts", "upstreams", "routes", "protocols", "usageSchema", "usageExamples", "usageProfiles", "requestSchema", "noConstantCharge", "auth", "endpoints", "submitPaths", "actions":
+		case "requiredCapabilities", "submitResponseTypes", "sortPriority", "website", "apiVersion", "key", "name", "icon", "description", "version", "author", "baseUrl", "channelTypes", "channelType", "compatibleChannelTypes", "models", "fetchMode", "allowedHosts", "upstreams", "routes", "protocols", "usageSchema", "usageExamples", "usageProfiles", "requestSchema", "settings", "noConstantCharge", "auth", "endpoints", "submitPaths", "actions":
 		default:
 			return Meta{}, &UnknownMetaFieldError{Field: field}
 		}
@@ -1236,6 +1460,12 @@ func decodeMeta(value any) (Meta, error) {
 	}
 	if meta.NoConstantCharge, err = boolMetaField(object, "noConstantCharge"); err != nil {
 		return Meta{}, err
+	}
+	if settings, exists := object["settings"]; exists {
+		meta.Settings, err = decodeSettingsSchema(settings)
+		if err != nil {
+			return Meta{}, err
+		}
 	}
 	for _, removedField := range []string{"submitPaths", "actions"} {
 		if _, exists := object[removedField]; exists {

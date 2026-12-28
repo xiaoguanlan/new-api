@@ -7435,6 +7435,25 @@
     "Video Preview": "Предпросмотр видео",
     "Zoom in": "Увеличить",
     "Zoom out": "Уменьшить",
-    "Reset zoom": "Сбросить масштаб"
+    "Reset zoom": "Сбросить масштаб",
+    "Additional models": "Дополнительные модели",
+    "Add family override": "Добавить переопределение семейства",
+    "Configured models": "Настроенные модели",
+    "Default resolution": "Разрешение по умолчанию",
+    "Family model": "Модель семейства",
+    "Fetched {{count}} upstream models": "Получено моделей вышестоящего сервиса: {{count}}",
+    "Model families": "Семейства моделей",
+    "Model configuration": "Настройка моделей",
+    "No additional models": "Нет дополнительных моделей",
+    "No family overrides": "Нет переопределений семейств",
+    "Other settings": "Другие настройки",
+    "Plugin settings reset": "Настройки плагина сброшены",
+    "Plugin settings saved": "Настройки плагина сохранены",
+    "Reset to defaults": "Сбросить к значениям по умолчанию",
+    "Resolution": "Разрешение",
+    "Select a bound channel": "Выберите привязанный канал",
+    "Stored settings could not be applied: {{error}}": "Сохранённые настройки не удалось применить: {{error}}",
+    "Sync upstream models": "Синхронизировать модели вышестоящего сервиса",
+    "Upstream model": "Модель вышестоящего сервиса"
   }
 }

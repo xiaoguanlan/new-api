@@ -61,6 +61,7 @@ import { PluginMetadataCard } from './plugin-metadata-card'
 import { PluginModelList } from './plugin-model-list'
 import { PluginSandbox } from './plugin-sandbox'
 import { SourceDiff } from './source-diff'
+import { TaskPluginSettingsPanel } from './task-plugin-settings-panel'
 import { UsageSchemaTable } from './usage-schema-table'
 
 type PluginDetailSheetProps = {
@@ -225,6 +226,9 @@ function PluginDetailContent(props: { plugin: TaskPluginListItem }) {
           >
             <TabsTrigger value='overview'>{t('Overview')}</TabsTrigger>
             <TabsTrigger value='billing'>{t('Billing parameters')}</TabsTrigger>
+            {detail?.meta.settings && (
+              <TabsTrigger value='settings'>{t('Model configuration')}</TabsTrigger>
+            )}
             <TabsTrigger value='source'>{t('Plugin source')}</TabsTrigger>
             <TabsTrigger value='versions'>{t('Version history')}</TabsTrigger>
             <TabsTrigger value='diff'>{t('Source diff')}</TabsTrigger>
@@ -263,6 +267,9 @@ function PluginDetailContent(props: { plugin: TaskPluginListItem }) {
               )}
             </div>
           )}
+        </TabsContent>
+        <TabsContent value='settings' className={panelClassName}>
+          {detailState ?? <TaskPluginSettingsPanel pluginKey={key} />}
         </TabsContent>
         <TabsContent value='source' className={panelClassName}>
           {detailState ??

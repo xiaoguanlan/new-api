@@ -7435,6 +7435,25 @@
     "Video Preview": "Xem trước video",
     "Zoom in": "Phóng to",
     "Zoom out": "Thu nhỏ",
-    "Reset zoom": "Đặt lại thu phóng"
+    "Reset zoom": "Đặt lại thu phóng",
+    "Additional models": "Mô hình bổ sung",
+    "Add family override": "Thêm ghi đè nhóm",
+    "Configured models": "Mô hình đã cấu hình",
+    "Default resolution": "Độ phân giải mặc định",
+    "Family model": "Mô hình nhóm",
+    "Fetched {{count}} upstream models": "Đã lấy {{count}} mô hình thượng nguồn",
+    "Model families": "Nhóm mô hình",
+    "Model configuration": "Cấu hình mô hình",
+    "No additional models": "Không có mô hình bổ sung",
+    "No family overrides": "Không có ghi đè nhóm",
+    "Other settings": "Cài đặt khác",
+    "Plugin settings reset": "Đã đặt lại cài đặt plugin",
+    "Plugin settings saved": "Đã lưu cài đặt plugin",
+    "Reset to defaults": "Khôi phục mặc định",
+    "Resolution": "Độ phân giải",
+    "Select a bound channel": "Chọn kênh đã liên kết",
+    "Stored settings could not be applied: {{error}}": "Không thể áp dụng cài đặt đã lưu: {{error}}",
+    "Sync upstream models": "Đồng bộ mô hình thượng nguồn",
+    "Upstream model": "Mô hình thượng nguồn"
   }
 }

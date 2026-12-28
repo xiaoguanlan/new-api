@@ -66,6 +66,34 @@ export type TaskPluginMeta = {
     schema: BillingUsageSchema
     examples?: BillingUsageExample[]
   }[]
+  settings?: TaskPluginSettingsSchema
+}
+
+/** One editable settings member declared by `meta.settings`. */
+export type TaskPluginSettingsField = {
+  type: 'string' | 'number' | 'boolean' | 'enum' | 'object' | 'array'
+  description?: Record<string, string>
+  required?: boolean
+  enum?: string[]
+  minimum?: number
+  maximum?: number
+  maxLength?: number
+  item?: TaskPluginSettingsField
+  fields?: Record<string, TaskPluginSettingsField>
+  default?: unknown
+}
+
+export type TaskPluginSettingsSchema = {
+  fields: Record<string, TaskPluginSettingsField>
+}
+
+export type TaskPluginSettingsView = {
+  plugin_key: string
+  schema?: TaskPluginSettingsSchema | null
+  settings: Record<string, unknown>
+  derived_models: string[] | null
+  settings_error?: string
+  has_apply_hook: boolean
 }
 
 export type TaskPluginRecord = {

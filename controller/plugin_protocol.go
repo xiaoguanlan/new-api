@@ -1017,6 +1017,9 @@ func retrieveTaskPluginResponse(c *gin.Context, deps pluginProtocolBridgeDeps) {
 			Params: map[string]string{"response_id": responseID},
 			Query:  c.Request.URL.Query(),
 			Body:   map[string]any{"kind": string(pluginruntime.BodyNone)},
+			// Unlike a create, a retrieve has no relay info to carry the
+			// settings, so the published plugin snapshot supplies them.
+			Settings: plugin.ActiveSettings(),
 		},
 		Protocol:  "openai_responses",
 		Operation: "retrieve",

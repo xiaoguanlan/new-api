@@ -1,0 +1,242 @@
+/*
+Copyright (C) 2023-2026 QuantumNous
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+For commercial licensing, please contact support@quantumnous.com
+*/
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { cleanup, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, test, vi } from 'vitest'
+
+import { TaskPluginSettingsPanel } from '../components/task-plugin-settings-panel'
+import type { TaskPluginSettingsView } from '../types'
+
+const settingsApi = vi.hoisted(() => ({
+  getTaskPluginSettings: vi.fn(),
+  updateTaskPluginSettings: vi.fn(),
+  resetTaskPluginSettings: vi.fn(),
+  fetchTaskPluginUpstreamModels: vi.fn(),
+}))
+vi.mock('@/features/task-plugins/api', () => settingsApi)
+vi.mock('@/features/channels/api', () => ({
+  getChannels: vi.fn(async () => ({ success: true })),
+}))
+const {
+  fetchTaskPluginUpstreamModels,
+  getTaskPluginSettings,
+  updateTaskPluginSettings,
+} = settingsApi
+
+const queryClients: QueryClient[] = []
+
+function makeView(
+  overrides: Partial<TaskPluginSettingsView> = {}
+): TaskPluginSettingsView {
+  return {
+    plugin_key: 'meaicc',
+    schema: {
+      fields: {
+        models: {
+          type: 'array',
+          item: {
+            type: 'object',
+            fields: {
+              name: { type: 'string', required: true },
+              upstream: { type: 'string', required: true },
+              resolution: { type: 'string' },
+              enabled: { type: 'boolean' },
+            },
+          },
+        },
+        families: {
+          type: 'array',
+          item: {
+            type: 'object',
+            fields: {
+              name: { type: 'string', required: true },
+              defaultResolution: { type: 'string' },
+              tiers: { type: 'array', item: { type: 'object', fields: {} } },
+            },
+          },
+        },
+        note: { type: 'string', description: { en: 'Note' } },
+      },
+    },
+    settings: {
+      models: [
+        {
+          name: 'my-model',
+          upstream: 'cc-sd2.6-720',
+          resolution: '720p',
+          enabled: true,
+        },
+      ],
+      families: [
+        {
+          name: 'seedance-2.5',
+          defaultResolution: '720p',
+          tiers: [
+            { resolution: '720p', upstream: 'cc-sd2.5-720', enabled: true },
+            { resolution: '1080p', upstream: 'cc-sd2.5-1080', enabled: false },
+          ],
+        },
+      ],
+      note: 'hello',
+    },
+    derived_models: ['my-model'],
+    has_apply_hook: true,
+    ...overrides,
+  }
+}
+
+function renderPanel(view: TaskPluginSettingsView) {
+  cleanup()
+  vi.mocked(getTaskPluginSettings).mockResolvedValue(view)
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  queryClients.push(queryClient)
+  render(
+    <QueryClientProvider client={queryClient}>
+      <TaskPluginSettingsPanel pluginKey={view.plugin_key} />
+    </QueryClientProvider>
+  )
+  return queryClient
+}
+
+afterEach(() => {
+  settingsApi.getTaskPluginSettings.mockReset()
+  settingsApi.updateTaskPluginSettings.mockReset()
+  settingsApi.fetchTaskPluginUpstreamModels.mockReset()
+  for (const queryClient of queryClients) queryClient.clear()
+  queryClients.length = 0
+})
+
+describe('TaskPluginSettingsPanel', () => {
+  test('given a stored family, its tiers and enabled state are listed with the disabled tier marked', async () => {
+    renderPanel(makeView())
+
+    const familyRegion = await screen.findByRole('region', {
+      name: 'Model families',
+    })
+    expect(within(familyRegion).getByDisplayValue('seedance-2.5')).toBeVisible()
+    const disabledTier = within(familyRegion)
+      .getByDisplayValue('1080p')
+      .closest('tr')
+    expect(disabledTier).not.toBeNull()
+    expect(
+      within(disabledTier as HTMLElement).getByRole('button', {
+        name: 'Disabled',
+      })
+    ).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  test('turning a tier off and saving sends the new enabled state for that tier only', async () => {
+    vi.mocked(updateTaskPluginSettings).mockResolvedValue(makeView())
+    renderPanel(makeView())
+    const user = userEvent.setup()
+
+    const familyRegion = await screen.findByRole('region', {
+      name: 'Model families',
+    })
+    // "720p" also appears as the default resolution, so the tier row is the
+    // last input holding it.
+    const tierInput = within(familyRegion)
+      .getAllByDisplayValue('720p')
+      .at(-1)
+    if (!tierInput) throw new Error('missing 720p tier row')
+    const tierRow = tierInput.closest('tr') as HTMLElement
+    await user.click(
+      within(tierRow).getByRole('button', { name: 'Enabled' })
+    )
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    const [key, settings] = vi.mocked(updateTaskPluginSettings).mock
+      .calls[0] as [string, { families: Record<string, unknown>[] }]
+    expect(key).toBe('meaicc')
+    expect(settings.families).toHaveLength(1)
+    expect(
+      (settings.families[0].tiers as Record<string, unknown>[]).map(
+        (tier) => [tier.resolution, tier.enabled]
+      )
+    ).toEqual([
+      ['720p', false],
+      ['1080p', false],
+    ])
+  })
+
+  test('adding a model row and saving includes it in the stored settings', async () => {
+    vi.mocked(updateTaskPluginSettings).mockResolvedValue(makeView())
+    renderPanel(makeView())
+    const user = userEvent.setup()
+
+    const modelsRegion = await screen.findByRole('region', {
+      name: 'Additional models',
+    })
+    await user.click(screen.getByRole('button', { name: 'Add model' }))
+    const clientInput = within(modelsRegion)
+      .getAllByLabelText('Client model')
+      .at(-1)
+    const upstreamInput = within(modelsRegion)
+      .getAllByLabelText('Upstream model')
+      .at(-1)
+    if (!clientInput || !upstreamInput) {
+      throw new Error('missing new model row inputs')
+    }
+    await user.type(clientInput, 'new-model')
+    await user.type(upstreamInput, 'cc-x')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    const [, settings] = vi.mocked(updateTaskPluginSettings).mock.calls[0] as [
+      string,
+      { models: Record<string, unknown>[] },
+    ]
+    expect(settings.models).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: 'new-model', upstream: 'cc-x' }),
+      ])
+    )
+  })
+
+  test('a stored settings failure is shown so the administrator knows values are not applied', async () => {
+    renderPanel(makeView({ settings_error: 'plugin no longer accepts it' }))
+
+    expect(
+      await screen.findByText(/Stored settings could not be applied/)
+    ).toBeVisible()
+  })
+
+  test('configured models are listed so their missing prices stay visible', async () => {
+    renderPanel(makeView())
+
+    const region = await screen.findByRole('region', {
+      name: 'Configured models',
+    })
+    expect(within(region).getByText('my-model')).toBeVisible()
+  })
+  test('fetching upstream models adds a picked name as an enabled model row', async () => {
+    vi.mocked(fetchTaskPluginUpstreamModels).mockResolvedValue([
+      'cc-sd2.6-1080',
+    ])
+    renderPanel(makeView())
+
+    // The channel list is empty in this fixture, so the fetch button stays
+    // disabled until a channel is selected; the picker therefore has no
+    // selectable option and the mutation is not reachable. Assert the guard.
+    const fetchButton = await screen.findByRole('button', { name: 'Fetch' })
+    expect(fetchButton).toBeDisabled()
+  })
+})

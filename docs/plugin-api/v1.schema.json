@@ -21,7 +21,7 @@
     ]}},
     "submitResponseTypes": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"enum": ["json", "sse"]}},
     "requiredCapabilities": {"type": "array", "uniqueItems": true, "items": {"enum": ["json-clone@1", "submit-sse-delta@1", "json-order@1", "duration-auto@1"]}},
-    "routes": {"type": "array", "items": {"$ref": "#/$defs/route"}}, "usageSchema": {"type": "object", "additionalProperties": {"$ref": "#/$defs/usageField"}}, "usageExamples": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["label", "facts"], "properties": {"label": {"type": "string"}, "facts": {"type": "object"}}}}, "usageProfiles": {"type": "array", "items": {"$ref": "#/$defs/usageProfile"}}, "requestSchema": {"$ref": "#/$defs/requestSchema"}, "auth": {}
+    "routes": {"type": "array", "items": {"$ref": "#/$defs/route"}}, "usageSchema": {"type": "object", "additionalProperties": {"$ref": "#/$defs/usageField"}}, "usageExamples": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["label", "facts"], "properties": {"label": {"type": "string"}, "facts": {"type": "object"}}}}, "usageProfiles": {"type": "array", "items": {"$ref": "#/$defs/usageProfile"}}, "requestSchema": {"$ref": "#/$defs/requestSchema"}, "settings": {"$ref": "#/$defs/settingsSchema"}, "auth": {}
   },
   "allOf": [{"if": {"required": ["requiredCapabilities"], "properties": {"requiredCapabilities": {"contains": {"const": "submit-sse-delta@1"}}}}, "then": {"required": ["submitResponseTypes"], "properties": {"submitResponseTypes": {"contains": {"const": "sse"}}}}}],
   "$defs": {
@@ -58,6 +58,37 @@
       "maxProperties": 128,
       "additionalProperties": {"type": "array", "maxItems": 128, "items": {"$ref": "#/$defs/requestParameter"}},
       "description": "Display-only request parameters keyed by declared model name. The host validates model membership, unique parameter names and per-type constraints; the fields never affect relay validation or billing."
+    },
+    "settingsSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fields"],
+      "properties": {
+        "fields": {"type": "object", "minProperties": 1, "maxProperties": 64, "additionalProperties": {"$ref": "#/$defs/settingsField"}}
+      },
+      "description": "Administrator-editable configuration. The host validates saved values against this shape, stores them per plugin and passes them to hooks as ctx.settings; the optional applySettings export derives models and usage metadata from them."
+    },
+    "settingsField": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": {"enum": ["string", "number", "boolean", "enum", "object", "array"]},
+        "description": {"$ref": "#/$defs/usageLabel"},
+        "required": {"type": "boolean"},
+        "enum": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+        "minimum": {"type": "number"},
+        "maximum": {"type": "number"},
+        "maxLength": {"type": "integer", "minimum": 0, "maximum": 1024},
+        "item": {"$ref": "#/$defs/settingsField"},
+        "fields": {"type": "object", "minProperties": 1, "maxProperties": 64, "additionalProperties": {"$ref": "#/$defs/settingsField"}},
+        "default": {}
+      },
+      "allOf": [
+        {"if": {"properties": {"type": {"const": "enum"}}}, "then": {"required": ["enum"]}, "else": {"not": {"required": ["enum"]}}},
+        {"if": {"properties": {"type": {"const": "array"}}}, "then": {"required": ["item"]}, "else": {"not": {"required": ["item"]}}},
+        {"if": {"properties": {"type": {"const": "object"}}}, "then": {"required": ["fields"]}, "else": {"not": {"required": ["fields"]}}}
+      ]
     },
     "requestParameter": {
       "type": "object",

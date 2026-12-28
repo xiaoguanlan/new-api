@@ -1090,6 +1090,9 @@ func (a *TaskAdaptor) BuildContentRequest(ctx context.Context, task *model.Task,
 	hookContext["artifactKey"] = artifactKey
 	hookContext["baseUrl"] = a.info.ChannelBaseUrl
 	hookContext["clientRequest"] = jsonValue(clientRequest)
+	if settings := a.plugin.ActiveSettings(); len(settings) > 0 {
+		hookContext["settings"] = settings
+	}
 	if err = a.applyUpstreamCredentials(hookContext, a.info.ChannelType, a.info.ApiKey, a.info.ChannelSetting.Proxy); err != nil {
 		return nil, err
 	}
@@ -1245,6 +1248,9 @@ func (a *TaskAdaptor) queryContext(task *model.Task, key, baseURL, proxy string)
 	if err := a.applyUpstreamCredentials(ctx, a.channelType(), key, proxy); err != nil {
 		return nil, err
 	}
+	if settings := a.plugin.ActiveSettings(); len(settings) > 0 {
+		ctx["settings"] = settings
+	}
 	return ctx, nil
 }
 
@@ -1252,6 +1258,9 @@ func (a *TaskAdaptor) batchQueryContext(key, baseURL, proxy string, tasks []map[
 	ctx := map[string]any{"baseUrl": baseURL, "tasks": tasks}
 	if err := a.applyUpstreamCredentials(ctx, a.channelType(), key, proxy); err != nil {
 		return nil, err
+	}
+	if settings := a.plugin.ActiveSettings(); len(settings) > 0 {
+		ctx["settings"] = settings
 	}
 	return ctx, nil
 }
@@ -1633,6 +1642,9 @@ func (a *TaskAdaptor) submitContext(c *gin.Context, info *relaycommon.RelayInfo)
 	ctx["upstreamModel"] = info.UpstreamModelName
 	ctx["baseUrl"] = info.ChannelBaseUrl
 	ctx["userSetting"] = info.UserSetting
+	if settings := a.plugin.ActiveSettings(); len(settings) > 0 {
+		ctx["settings"] = settings
+	}
 	if err := a.applyUpstreamCredentials(ctx, info.ChannelType, info.ApiKey, info.ChannelSetting.Proxy); err != nil {
 		ctx["authError"] = err.Error()
 	}

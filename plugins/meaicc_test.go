@@ -354,3 +354,92 @@ func TestMeaiccFastAnd26FamiliesGroupByResolution(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "seedance-2.0-fast does not offer resolution 1080p")
 }
+
+func meaiccSettings() map[string]any {
+	return map[string]any{
+		"families": []any{
+			map[string]any{
+				"name": "seedance-2.5",
+				"tiers": []any{
+					map[string]any{"resolution": "720p", "upstream": "cc-sd2.5-720", "enabled": true},
+					map[string]any{"resolution": "1080p", "upstream": "cc-sd2.5-1080", "enabled": false},
+				},
+			},
+		},
+		"models": []any{
+			map[string]any{"name": "my-model", "upstream": "cc-sd2.6-720", "resolution": "720p", "enabled": true},
+			map[string]any{"name": "off-model", "upstream": "cc-sd2.6-1080", "enabled": false},
+		},
+	}
+}
+
+// meaiccSettingsContext builds a submit context carrying the administrator
+// configuration the host would inject.
+func meaiccSettingsContext(model string, requestBody map[string]any) map[string]any {
+	return map[string]any{
+		"baseUrl":       "https://api.meaicc.com",
+		"apiKey":        "sk-gateway",
+		"model":         model,
+		"upstreamModel": model,
+		"action":        "text_to_video",
+		"requestBody":   requestBody,
+		"settings":      meaiccSettings(),
+	}
+}
+
+func TestMeaiccSettingsDisableTiersAndAddModels(t *testing.T) {
+	plugin := newMeaiccPlugin(t)
+
+	// A disabled tier is rejected before billing even when the client asks for
+	// it explicitly.
+	_, err := plugin.Engine.Call(t.Context(), "buildSubmitRequest",
+		meaiccSettingsContext("seedance-2.5", map[string]any{"prompt": "a cat", "seconds": 8, "resolution": "1080p"}))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "seedance-2.5 does not offer resolution 1080p")
+
+	enabled := callMeaicc(t, plugin, "buildSubmitRequest",
+		meaiccSettingsContext("seedance-2.5", map[string]any{"prompt": "a cat", "seconds": 8, "resolution": "720p"}))
+	body, _ := enabled["body"].(map[string]any)
+	assert.Equal(t, "cc-sd2.5-720", body["model"])
+
+	// A configured model forwards to its own upstream name.
+	added := callMeaicc(t, plugin, "buildSubmitRequest",
+		meaiccSettingsContext("my-model", map[string]any{"prompt": "a cat", "seconds": 8}))
+	addedBody, _ := added["body"].(map[string]any)
+	assert.Equal(t, "cc-sd2.6-720", addedBody["model"])
+	usage := callMeaicc(t, plugin, "extractUsage",
+		meaiccSettingsContext("my-model", map[string]any{"prompt": "a cat", "seconds": 8}))
+	assert.Equal(t, "720p", usage["resolution"])
+
+	// A disabled model is neither routed nor listed.
+	_, err = plugin.Engine.Call(t.Context(), "buildSubmitRequest",
+		meaiccSettingsContext("off-model", map[string]any{"prompt": "a cat"}))
+	require.Error(t, err)
+}
+
+func TestMeaiccApplySettingsPublishesDerivedModelsAndTiers(t *testing.T) {
+	plugin := newMeaiccPlugin(t)
+
+	value, err := plugin.Engine.Call(t.Context(), "applySettings", meaiccSettings())
+	require.NoError(t, err)
+	object, ok := value.(map[string]any)
+	require.True(t, ok)
+	models, _ := object["models"].([]any)
+	assert.Equal(t, []any{"my-model"}, models, "only models outside the declared list are derived")
+	profiles, _ := object["usageProfiles"].([]any)
+	require.NotEmpty(t, profiles)
+	foundSeedance := false
+	for _, raw := range profiles {
+		profile, _ := raw.(map[string]any)
+		names, _ := profile["models"].([]any)
+		if len(names) != 1 || names[0] != "seedance-2.5" {
+			continue
+		}
+		foundSeedance = true
+		schema, _ := profile["schema"].(map[string]any)
+		resolution, _ := schema["resolution"].(map[string]any)
+		values, _ := resolution["enum"].([]any)
+		assert.Equal(t, []any{"720p"}, values, "a disabled tier is not offered for pricing")
+	}
+	assert.True(t, foundSeedance, "the configured family keeps its own profile")
+}

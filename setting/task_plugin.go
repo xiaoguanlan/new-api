@@ -11,6 +11,10 @@ import (
 const (
 	TaskPluginMarketplaceSourcesKey  = "TaskPluginMarketplaceSources"
 	TaskPluginDisabledFactoryKeysKey = "TaskPluginDisabledFactoryKeys"
+	// TaskPluginSettingsKey stores administrator configuration per plugin key:
+	// {"<pluginKey>": {...}}. The plugin declares its shape in meta.settings;
+	// the host only validates and stores it.
+	TaskPluginSettingsKey = "TaskPluginSettings"
 
 	officialTaskPluginMarketplaceIndexURL = "https://www.newapi.ai/api/v1/plugins/index.json"
 	githubTaskPluginMarketplaceIndexURL   = "https://raw.githubusercontent.com/QuantumNous/new-api-plugins/main/index.json"
@@ -113,4 +117,56 @@ func SetTaskPluginDisabledFactoryKeysOption(keys []string) error {
 
 func IsTaskPluginFactoryDisabled(key string) bool {
 	return slices.Contains(GetTaskPluginDisabledFactoryKeys(), key)
+}
+
+// ParseTaskPluginSettings decodes the stored settings map. A malformed value
+// yields an empty map so a bad option cannot stop plugin loading.
+func ParseTaskPluginSettings(raw string) map[string]map[string]any {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return map[string]map[string]any{}
+	}
+	var settings map[string]map[string]any
+	if err := common.UnmarshalJsonStr(raw, &settings); err != nil || settings == nil {
+		return map[string]map[string]any{}
+	}
+	return settings
+}
+
+func GetTaskPluginSettings() map[string]map[string]any {
+	common.OptionMapRWMutex.RLock()
+	raw := ""
+	if common.OptionMap != nil {
+		raw = common.OptionMap[TaskPluginSettingsKey]
+	}
+	common.OptionMapRWMutex.RUnlock()
+	return ParseTaskPluginSettings(raw)
+}
+
+// SetTaskPluginSettingsOption normalizes and encodes the settings map into the
+// in-memory option cache; the caller persists it with model.UpdateOption.
+func SetTaskPluginSettingsOption(settings map[string]map[string]any) (string, error) {
+	normalized := make(map[string]map[string]any, len(settings))
+	for key, values := range settings {
+		key = strings.TrimSpace(key)
+		if key == "" {
+			continue
+		}
+		if values == nil {
+			continue
+		}
+		normalized[key] = values
+	}
+	encoded, err := common.Marshal(normalized)
+	if err != nil {
+		return "", err
+	}
+	value := string(encoded)
+	common.OptionMapRWMutex.Lock()
+	if common.OptionMap == nil {
+		common.OptionMap = make(map[string]string)
+	}
+	common.OptionMap[TaskPluginSettingsKey] = value
+	common.OptionMapRWMutex.Unlock()
+	return value, nil
 }

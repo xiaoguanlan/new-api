@@ -155,6 +155,7 @@ func PrepareTaskPluginRoute() gin.HandlerFunc {
 		}
 
 		hookStarted := time.Now()
+		requestContext.Settings = pinned.Plugin.Settings
 		resolvedValue, requestBodyText, err := pinned.Plugin.Engine.CallPathWithMemberJSON(
 			c.Request.Context(), 0, pinned.Plugin.Meta.JSONTextMember("requestBody"),
 			"native", []string{pinned.Route.Decode}, requestContext.JSValueFor(pinned.Plugin.Meta),
@@ -694,6 +695,7 @@ func PrepareTaskPluginEndpoint() gin.HandlerFunc {
 			candidateContext := protocolContext
 			candidateContext.Protocol = candidate.Protocol
 			candidateContext.Operation = candidate.Operation.Name
+			candidateContext.Settings = candidate.Plugin.Settings
 			// Parsing belongs to durable submission; disconnecting only stops
 			// the later Responses observation.
 			resolvedValue, requestBodyText, callErr := candidate.Plugin.Engine.CallPathWithMemberJSON(

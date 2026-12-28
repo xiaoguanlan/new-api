@@ -7435,6 +7435,25 @@
     "Video Preview": "Aperçu de la vidéo",
     "Zoom in": "Zoom avant",
     "Zoom out": "Zoom arrière",
-    "Reset zoom": "Réinitialiser le zoom"
+    "Reset zoom": "Réinitialiser le zoom",
+    "Additional models": "Modèles supplémentaires",
+    "Add family override": "Ajouter une surcharge de famille",
+    "Configured models": "Modèles configurés",
+    "Default resolution": "Résolution par défaut",
+    "Family model": "Modèle de famille",
+    "Fetched {{count}} upstream models": "{{count}} modèles amont récupérés",
+    "Model families": "Familles de modèles",
+    "Model configuration": "Configuration des modèles",
+    "No additional models": "Aucun modèle supplémentaire",
+    "No family overrides": "Aucune surcharge de famille",
+    "Other settings": "Autres paramètres",
+    "Plugin settings reset": "Paramètres du greffon réinitialisés",
+    "Plugin settings saved": "Paramètres du greffon enregistrés",
+    "Reset to defaults": "Rétablir les valeurs par défaut",
+    "Resolution": "Résolution",
+    "Select a bound channel": "Sélectionner un canal associé",
+    "Stored settings could not be applied: {{error}}": "Les paramètres enregistrés n’ont pas pu être appliqués : {{error}}",
+    "Sync upstream models": "Synchroniser les modèles amont",
+    "Upstream model": "Modèle amont"
   }
 }

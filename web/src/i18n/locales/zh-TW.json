@@ -7435,6 +7435,25 @@
     "Video Preview": "影片預覽",
     "Zoom in": "放大",
     "Zoom out": "縮小",
-    "Reset zoom": "重設縮放"
+    "Reset zoom": "重設縮放",
+    "Additional models": "附加模型",
+    "Add family override": "新增系列覆蓋",
+    "Configured models": "已設定模型",
+    "Default resolution": "預設解析度",
+    "Family model": "系列模型",
+    "Fetched {{count}} upstream models": "已取得 {{count}} 個上游模型",
+    "Model families": "模型系列",
+    "Model configuration": "模型設定",
+    "No additional models": "尚無附加模型",
+    "No family overrides": "尚無系列覆蓋",
+    "Other settings": "其他設定",
+    "Plugin settings reset": "外掛設定已重設",
+    "Plugin settings saved": "外掛設定已儲存",
+    "Reset to defaults": "還原預設",
+    "Resolution": "解析度",
+    "Select a bound channel": "選擇已綁定的渠道",
+    "Stored settings could not be applied: {{error}}": "已儲存的設定無法生效：{{error}}",
+    "Sync upstream models": "同步上游模型",
+    "Upstream model": "上游模型"
   }
 }

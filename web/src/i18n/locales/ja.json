@@ -7435,6 +7435,25 @@
     "Video Preview": "動画プレビュー",
     "Zoom in": "拡大",
     "Zoom out": "縮小",
-    "Reset zoom": "ズームをリセット"
+    "Reset zoom": "ズームをリセット",
+    "Additional models": "追加モデル",
+    "Add family override": "ファミリー上書きを追加",
+    "Configured models": "設定済みモデル",
+    "Default resolution": "既定の解像度",
+    "Family model": "ファミリーモデル",
+    "Fetched {{count}} upstream models": "上流モデルを {{count}} 件取得しました",
+    "Model families": "モデルファミリー",
+    "Model configuration": "モデル設定",
+    "No additional models": "追加モデルはありません",
+    "No family overrides": "ファミリー上書きはありません",
+    "Other settings": "その他の設定",
+    "Plugin settings reset": "プラグイン設定をリセットしました",
+    "Plugin settings saved": "プラグイン設定を保存しました",
+    "Reset to defaults": "既定値に戻す",
+    "Resolution": "解像度",
+    "Select a bound channel": "バインド済みチャネルを選択",
+    "Stored settings could not be applied: {{error}}": "保存済み設定を適用できませんでした：{{error}}",
+    "Sync upstream models": "上流モデルを同期",
+    "Upstream model": "上流モデル"
   }
 }

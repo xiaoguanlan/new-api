@@ -76,7 +76,7 @@ const FAMILIES = {
     maxSeconds: 30,
     upstreams: { "720p": "cc-sd2.6-flash-720" },
   },
-  "happywan": {
+  happywan: {
     defaultResolution: "720p",
     minSeconds: 4,
     maxSeconds: 45,
@@ -172,6 +172,57 @@ const RAW_RESOLUTIONS = {
 const DEFAULT_SECONDS = 5;
 const MAX_SECONDS = 3600;
 
+// Administrator-editable model configuration. The declared shape is enforced
+// by the host before it is stored; these helpers only read the values.
+//
+//   families: an entry replaces the built-in family of the same name. Each
+//             tier maps one resolution to the upstream model meaicc expects,
+//             and `enabled` turns the tier off for clients and billing.
+//   models:   standalone client models mapped straight to an upstream model,
+//             for upstream names that are not part of a grouped family.
+const SETTINGS_SCHEMA = {
+  fields: {
+    families: {
+      type: "array",
+      description: { en: "Grouped model families", zh: "归集系列配置" },
+      item: {
+        type: "object",
+        fields: {
+          name: { type: "string", required: true, maxLength: 64, description: { en: "Client model name", zh: "客户端模型名" } },
+          defaultResolution: { type: "string", maxLength: 16, description: { en: "Default resolution", zh: "默认分辨率" } },
+          minSeconds: { type: "number", minimum: 1, maximum: MAX_SECONDS },
+          maxSeconds: { type: "number", minimum: 1, maximum: MAX_SECONDS },
+          tiers: {
+            type: "array",
+            description: { en: "Resolution tiers", zh: "分辨率档位" },
+            item: {
+              type: "object",
+              fields: {
+                resolution: { type: "string", required: true, maxLength: 16 },
+                upstream: { type: "string", required: true, maxLength: 128 },
+                enabled: { type: "boolean", description: { en: "Whether the tier is enabled", zh: "是否启用该档位" } },
+              },
+            },
+          },
+        },
+      },
+    },
+    models: {
+      type: "array",
+      description: { en: "Additional client models", zh: "手动添加的模型" },
+      item: {
+        type: "object",
+        fields: {
+          name: { type: "string", required: true, maxLength: 128, description: { en: "Client model name", zh: "客户端模型名" } },
+          upstream: { type: "string", required: true, maxLength: 128, description: { en: "Upstream model name", zh: "上游模型名" } },
+          resolution: { type: "string", maxLength: 16, description: { en: "Fixed resolution", zh: "固定分辨率" } },
+          enabled: { type: "boolean", description: { en: "Whether the model is enabled", zh: "是否启用该模型" } },
+        },
+      },
+    },
+  },
+};
+
 function trimmed(value) {
   return String(value === undefined || value === null ? "" : value).trim();
 }
@@ -192,9 +243,18 @@ function tiersOf(family) {
   return tiers;
 }
 
-function familyKey(model) {
+// The tiers a client may still request and the host may still bill. A tier
+// the administrator disabled keeps its upstream mapping so it can be switched
+// back on, but it is not offered and not priced.
+function enabledTiersOf(family) {
+  return tiersOf(family).filter(function (tier) {
+    return family.disabled.indexOf(tier) < 0;
+  });
+}
+
+function familyKey(model, families) {
   const folded = foldedModel(model);
-  for (const name of Object.keys(FAMILIES)) {
+  for (const name of Object.keys(families)) {
     if (name.toLowerCase() === folded) return name;
   }
   return "";
@@ -204,6 +264,95 @@ function defaultResolution(family) {
   const tiers = tiersOf(family);
   if (family.upstreams[family.defaultResolution]) return family.defaultResolution;
   return tiers.length ? tiers[0] : "";
+}
+
+// Reads the administrator configuration from a hook context. Settings are
+// merged over the built-in tables: a configured family replaces the built-in
+// family of the same name, and a configured model adds a client model that is
+// forwarded to its own upstream name.
+function modelConfig(settings) {
+  const source = isPlainObject(settings) ? settings : {};
+  const families = {};
+  for (const name of Object.keys(FAMILIES)) {
+    families[name] = Object.assign({ disabled: [] }, FAMILIES[name]);
+  }
+  const additions = {};
+  const disabledModels = {};
+  const rawResolutions = Object.assign({}, RAW_RESOLUTIONS);
+
+  const configuredFamilies = Array.isArray(source.families) ? source.families : [];
+  for (const entry of configuredFamilies) {
+    if (!isPlainObject(entry)) continue;
+    const name = trimmed(entry.name);
+    if (!name) continue;
+    const upstreams = {};
+    const disabled = [];
+    const tiers = Array.isArray(entry.tiers) ? entry.tiers : [];
+    for (const tierEntry of tiers) {
+      if (!isPlainObject(tierEntry)) continue;
+      const resolution = normalizeResolution(tierEntry.resolution);
+      const upstream = trimmed(tierEntry.upstream);
+      if (!resolution || !upstream) continue;
+      upstreams[resolution] = upstream;
+      if (tierEntry.enabled === false) disabled.push(resolution);
+    }
+    const inherited = families[name];
+    const configured = {
+      defaultResolution: trimmed(entry.defaultResolution) || (inherited ? inherited.defaultResolution : "720p"),
+      minSeconds:
+        Number.isFinite(Number(entry.minSeconds)) && entry.minSeconds !== undefined && entry.minSeconds !== null
+          ? Number(entry.minSeconds)
+          : inherited
+            ? inherited.minSeconds
+            : 1,
+      maxSeconds:
+        Number.isFinite(Number(entry.maxSeconds)) && entry.maxSeconds !== undefined && entry.maxSeconds !== null
+          ? Number(entry.maxSeconds)
+          : inherited
+            ? inherited.maxSeconds
+            : MAX_SECONDS,
+      // An entry with no tier rows adds a family; an entry with rows replaces
+      // the built-in tier table of the same name.
+      upstreams: Object.keys(upstreams).length ? upstreams : inherited ? inherited.upstreams : {},
+      disabled: disabled,
+    };
+    // A configured entry replaces the built-in family with the same name,
+    // matched case-insensitively so `Seedance-2.5` tunes the built-in family
+    // instead of creating a second one next to it.
+    let replaced = false;
+    for (const key of Object.keys(families)) {
+      if (key.toLowerCase() === name.toLowerCase()) {
+        families[key] = configured;
+        replaced = true;
+      }
+    }
+    if (!replaced) families[name] = configured;
+  }
+
+  const configuredModels = Array.isArray(source.models) ? source.models : [];
+  for (const entry of configuredModels) {
+    if (!isPlainObject(entry)) continue;
+    const name = trimmed(entry.name);
+    const upstream = trimmed(entry.upstream);
+    if (!name || !upstream) continue;
+    if (entry.enabled === false) {
+      // A disabled model is rejected by name, so it cannot fall through to the
+      // passthrough branch and reach the upstream anyway.
+      disabledModels[name.toLowerCase()] = true;
+      continue;
+    }
+    const resolution = normalizeResolution(entry.resolution);
+    if (entry.resolution && !resolution) {
+      throw new Error("model " + name + " has unsupported resolution " + trimmed(entry.resolution));
+    }
+    additions[name.toLowerCase()] = { name: name, upstream: upstream, resolution: resolution };
+  }
+  return {
+    families: families,
+    additions: additions,
+    disabledModels: disabledModels,
+    rawResolutions: rawResolutions,
+  };
 }
 
 // Accepts "720p", "720", "4k", "2160p" and returns the canonical tier label.
@@ -228,10 +377,11 @@ function resolutionFromSize(size) {
   return "4k";
 }
 
-function resolutionFromModelName(model) {
+function resolutionFromModelName(model, rawResolutions) {
   const folded = foldedModel(model);
   if (!folded) return "";
-  if (RAW_RESOLUTIONS[folded]) return RAW_RESOLUTIONS[folded];
+  const table = rawResolutions || RAW_RESOLUTIONS;
+  if (table[folded]) return table[folded];
   if (/(^|[-_])4k$/.test(folded)) return "4k";
   const match = /(?:^|[-_])(480|720|1080|2160)p?$/.exec(folded);
   if (!match) return "";
@@ -240,12 +390,12 @@ function resolutionFromModelName(model) {
 
 // The tier the client asked for, from an explicit field first and the output
 // size second. An unknown resolution is a client error, not a silent fallback.
-function requestedResolution(req) {
+function requestedResolution(req, tiers) {
   const explicit = trimmed(req && req.resolution);
   if (explicit) {
     const tier = normalizeResolution(explicit);
     if (!tier) {
-      throw new Error('unsupported resolution "' + explicit + '"; use one of ' + TIERS.join(", "));
+      throw new Error('unsupported resolution "' + explicit + '"; use one of ' + (tiers || TIERS).join(", "));
     }
     return tier;
   }
@@ -253,29 +403,49 @@ function requestedResolution(req) {
 }
 
 // Resolves the model meaicc must receive and the tier the host must bill.
-// Grouped families pick the tier's upstream model; a channel model_mapping that
-// points at a raw meaicc name wins; raw names pass through unchanged.
+// Grouped families pick the tier's upstream model; a standalone configured or
+// passthrough model sends its own name; a channel model_mapping that points at
+// a named meaicc model wins over the family default.
 function resolveTarget(ctx, req) {
+  const config = modelConfig(ctx.settings);
   const origin = trimmed(ctx.model);
   const mapped = trimmed(ctx.upstreamModel) || origin;
-  const requested = requestedResolution(req || {});
-  const grouped = familyKey(origin) || familyKey(mapped);
+  const grouped = familyKey(origin, config.families) || familyKey(mapped, config.families);
   if (grouped) {
-    const family = FAMILIES[grouped];
-    if (mapped !== origin && mapped !== grouped && !familyKey(mapped)) {
-      const tier = resolutionFromModelName(mapped) || requested || defaultResolution(family);
+    const family = config.families[grouped];
+    const offered = enabledTiersOf(family);
+    if (mapped !== origin && mapped !== grouped && !familyKey(mapped, config.families)) {
+      const tier = resolutionFromModelName(mapped, config.rawResolutions) || requestedResolution(req || {}, offered) || defaultResolution(family);
       return { upstream: mapped, resolution: tier, group: grouped };
     }
-    const tier = requested || defaultResolution(family);
+    // Only an offered tier can be submitted, so a disabled tier never reaches
+    // billing even when a client guesses its name.
+    const tier = requestedResolution(req || {}, offered) || defaultResolution(family);
+    if (family.disabled.indexOf(tier) >= 0 || offered.indexOf(tier) < 0) {
+      throw new Error("model " + grouped + " does not offer resolution " + tier + "; use one of " + offered.join(", "));
+    }
     const upstream = family.upstreams[tier];
     if (!upstream) {
-      throw new Error(
-        "model " + grouped + " does not offer resolution " + tier + "; use one of " + tiersOf(family).join(", "),
-      );
+      throw new Error("model " + grouped + " does not offer resolution " + tier + "; use one of " + offered.join(", "));
     }
     return { upstream: upstream, resolution: tier, group: grouped };
   }
-  const fixed = resolutionFromModelName(mapped) || resolutionFromModelName(origin);
+  const addition = config.additions[foldedModel(origin)] || config.additions[foldedModel(mapped)];
+  if (addition) {
+    // A named model's fixed resolution comes from its own settings entry,
+    // not from the raw table of the built-in passthrough models.
+    const fixed = normalizeResolution(addition.resolution) || resolutionFromModelName(addition.upstream, config.rawResolutions);
+    const requested = requestedResolution(req || {});
+    if (requested && fixed && requested !== fixed) {
+      throw new Error("model " + addition.name + " is fixed to " + fixed + " and does not accept resolution " + requested);
+    }
+    return { upstream: addition.upstream, resolution: fixed || requested || "", group: "" };
+  }
+  if (config.disabledModels[foldedModel(origin)] || config.disabledModels[foldedModel(mapped)]) {
+    throw new Error("model " + origin + " is disabled by the administrator");
+  }
+  const fixed = resolutionFromModelName(mapped, config.rawResolutions) || resolutionFromModelName(origin, config.rawResolutions);
+  const requested = requestedResolution(req || {});
   if (requested && fixed && requested !== fixed) {
     throw new Error("model " + origin + " is fixed to " + fixed + " and does not accept resolution " + requested);
   }
@@ -313,6 +483,15 @@ const GROUPED_MODELS = Object.keys(FAMILIES);
 
 const MODELS = GROUPED_MODELS.concat(RAW_MODELS);
 
+// The models the plugin declares itself. Settings may add more; the host
+// merges those in, so this set identifies what a settings-derived list must
+// not repeat.
+const BASE_MODEL_SET = {};
+for (const model of MODELS) BASE_MODEL_SET[model.toLowerCase()] = true;
+
+// Display-only request parameters for the built-in families. Configured models
+// and tiers are described by their own settings entries and their usage
+// profiles, which the host publishes separately.
 const REQUEST_SCHEMA = {};
 for (const model of GROUPED_MODELS) {
   const family = FAMILIES[model];
@@ -357,6 +536,48 @@ for (const model of GROUPED_MODELS) {
   USAGE_PROFILES.push({ models: [model], schema: usageSchemaFor(tiers), examples: examples });
 }
 
+// Settings reported by applySettings. Families keep a profile so each tier is
+// priced by its own expression branch; a configured family replaces the
+// built-in profile for the same model instead of adding a second one.
+function settingsProfiles(settings) {
+  const config = modelConfig(settings);
+  const profiles = [];
+  for (const model of Object.keys(config.families)) {
+    const family = config.families[model];
+    const tiers = enabledTiersOf(family);
+    // A family with every tier disabled has no priceable value left; keep the
+    // declared schema so the disabled values stay rejected as usage facts.
+    const examples = [];
+    for (const tier of tiers) {
+      examples.push({ label: tier + " · " + DEFAULT_SECONDS + "s", facts: { seconds: DEFAULT_SECONDS, resolution: tier } });
+    }
+    profiles.push({ models: [model], schema: usageSchemaFor(tiers), examples: examples });
+  }
+  for (const name of Object.keys(config.additions)) {
+    const addition = config.additions[name];
+    const tiers = [addition.resolution].filter(Boolean);
+    const schema = usageSchemaFor(tiers.length ? tiers : TIERS);
+    profiles.push({ models: [addition.name], schema: schema, examples: [] });
+  }
+  return profiles;
+}
+
+// applySettings is the host-side half of the configuration: the host stores
+// validated settings itself and asks this hook which client models they add,
+// so the routing generation, catalog and pricing editor all see one list.
+export function applySettings(settings) {
+  const config = modelConfig(settings);
+  const models = [];
+  for (const model of Object.keys(config.families)) {
+    if (!BASE_MODEL_SET[model.toLowerCase()]) models.push(model);
+  }
+  for (const name of Object.keys(config.additions)) {
+    const addition = config.additions[name];
+    if (!BASE_MODEL_SET[name]) models.push(addition.name);
+  }
+  return { models: models, usageProfiles: settingsProfiles(settings) };
+}
+
 export const meta = {
   apiVersion: 1,
   key: "meaicc",
@@ -379,6 +600,7 @@ export const meta = {
   ],
   usageProfiles: USAGE_PROFILES,
   requestSchema: REQUEST_SCHEMA,
+  settings: SETTINGS_SCHEMA,
   noConstantCharge: true,
   protocols: [{ name: "openai_responses", supports: ["stream", "sync", "background"] }, "openai_video"],
 };
@@ -435,11 +657,9 @@ export function buildSubmitRequest(ctx) {
   if (!trimmed(req.prompt)) throw new Error("field prompt is required");
   const target = resolveTarget(ctx, req);
   const seconds = requestedSeconds(req);
-  const family = target.group ? FAMILIES[target.group] : null;
+  const family = target.group ? modelConfig(ctx.settings).families[target.group] : null;
   if (family && (seconds < family.minSeconds || seconds > family.maxSeconds)) {
-    throw new Error(
-      "seconds must be between " + family.minSeconds + " and " + family.maxSeconds + " for " + target.group,
-    );
+    throw new Error("seconds must be between " + family.minSeconds + " and " + family.maxSeconds + " for " + target.group);
   }
   const values = {};
   for (const key of Object.keys(req)) {
@@ -504,10 +724,10 @@ export function extractUsageOnComplete(task, taskResult, body) {
   const rawSeconds = source.seconds !== undefined && source.seconds !== null ? source.seconds : source.duration;
   const seconds = Number(rawSeconds);
   if (Number.isFinite(seconds) && seconds > 0) facts.seconds = Math.min(seconds, MAX_SECONDS);
-  const resolution =
-    resolutionFromModelName(source.model) ||
-    normalizeResolution(source.resolution) ||
-    resolutionFromSize(source.size);
+  // Completion facts settle the charge, so they must use the same resolution
+  // table the submission was priced with.
+  const config = modelConfig(task && task.settings);
+  const resolution = resolutionFromModelName(source.model, config.rawResolutions) || normalizeResolution(source.resolution) || resolutionFromSize(source.size);
   if (resolution) facts.resolution = resolution;
   return facts;
 }
@@ -563,8 +783,7 @@ export const protocols = {
       if (!isPlainObject(req)) throw new Error("request body must be an object");
       const model = trimmed(req.model);
       if (!model) throw new Error("model is required");
-      if (req.input !== undefined && typeof req.input !== "string" && !Array.isArray(req.input))
-        throw new Error("input must be a string or array");
+      if (req.input !== undefined && typeof req.input !== "string" && !Array.isArray(req.input)) throw new Error("input must be a string or array");
       if (req.images !== undefined && !Array.isArray(req.images)) throw new Error("images must be an array");
       if (req.metadata !== undefined && !isPlainObject(req.metadata)) throw new Error("metadata must be an object");
       const input = responsesInput(req);
@@ -600,8 +819,7 @@ export const protocols = {
       }
       if (status === "FAILURE")
         return { events: [{ type: "error", code: "task_failed", message: task.fail_reason || "task failed" }], state: state, done: true };
-      if (previousState && previousState.status === status && previousState.progress === progress)
-        return { events: [], state: state, done: false };
+      if (previousState && previousState.status === status && previousState.progress === progress) return { events: [], state: state, done: false };
       const event = { type: "progress", message: status.toLowerCase() };
       if (progress !== null) event.progress = progress;
       return { events: [event], state: state, done: false };
@@ -651,8 +869,7 @@ const legacyRenderers = {
 
 protocols.openai_video = {
   decodeRequest: function (ctx) {
-    if (!ctx.body || (ctx.body.kind !== "json" && ctx.body.kind !== "multipart"))
-      throw new Error("JSON or multipart body required");
+    if (!ctx.body || (ctx.body.kind !== "json" && ctx.body.kind !== "multipart")) throw new Error("JSON or multipart body required");
     if (ctx.body.kind === "json") {
       if (!isPlainObject(ctx.body.value)) throw new Error("JSON object required");
       const req = ctx.body.value;

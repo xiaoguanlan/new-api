@@ -7435,6 +7435,25 @@
     "Video Preview": "Video Preview",
     "Zoom in": "Zoom in",
     "Zoom out": "Zoom out",
-    "Reset zoom": "Reset zoom"
+    "Reset zoom": "Reset zoom",
+    "Additional models": "Additional models",
+    "Add family override": "Add family override",
+    "Configured models": "Configured models",
+    "Default resolution": "Default resolution",
+    "Family model": "Family model",
+    "Fetched {{count}} upstream models": "Fetched {{count}} upstream models",
+    "Model families": "Model families",
+    "Model configuration": "Model configuration",
+    "No additional models": "No additional models",
+    "No family overrides": "No family overrides",
+    "Other settings": "Other settings",
+    "Plugin settings reset": "Plugin settings reset",
+    "Plugin settings saved": "Plugin settings saved",
+    "Reset to defaults": "Reset to defaults",
+    "Resolution": "Resolution",
+    "Select a bound channel": "Select a bound channel",
+    "Stored settings could not be applied: {{error}}": "Stored settings could not be applied: {{error}}",
+    "Sync upstream models": "Sync upstream models",
+    "Upstream model": "Upstream model"
   }
 }

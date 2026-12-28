@@ -363,17 +363,41 @@ func getFetchModelsResponseBody(method string, requestURL string, channel *model
 	return io.ReadAll(response.Body)
 }
 
+// taskPluginDeclaredModels is the model list a plugin-bound channel can serve
+// when its upstream does not expose a live catalogue. A New API channel may
+// bind several plugins, so every binding contributes its declared models.
+func taskPluginDeclaredModels(channel *model.Channel) ([]string, error) {
+	channelSetting := channel.GetSetting()
+	bindings := channelSetting.TaskPluginBindings()
+	if len(bindings) == 0 {
+		return nil, fmt.Errorf("channel %d is not bound to a task plugin", channel.Id)
+	}
+	models := make([]string, 0)
+	for _, key := range bindings {
+		plugin, ok := jsplugin.DefaultRegistry.Get(key)
+		if !ok {
+			return nil, fmt.Errorf("task plugin %q is not registered", key)
+		}
+		models = append(models, plugin.Meta.Models...)
+	}
+	return normalizeModelNames(models), nil
+}
+
 func fetchChannelUpstreamModelIDs(channel *model.Channel) ([]string, error) {
 	if channel.Type == constant.ChannelTypeTaskPlugin {
-		plugin, ok := jsplugin.DefaultRegistry.Get(channel.GetSetting().TaskPluginKey)
-		if !ok {
-			return nil, fmt.Errorf("task plugin %q is not registered", channel.GetSetting().TaskPluginKey)
-		}
-		return normalizeModelNames(plugin.Meta.Models), nil
+		return taskPluginDeclaredModels(channel)
 	}
 	baseURL := constant.GetChannelBaseURL(channel.Type)
 	if channel.GetBaseURL() != "" {
 		baseURL = channel.GetBaseURL()
+	}
+	if channel.Type == constant.ChannelTypeNewAPI {
+		// A New API channel's upstream advertises the plugins it hosts, so a
+		// real /v1/models query is the useful answer for settings sync. A
+		// channel without an address keeps the plugin's declared list.
+		if strings.TrimSpace(baseURL) == "" {
+			return taskPluginDeclaredModels(channel)
+		}
 	}
 
 	if channel.Type == constant.ChannelTypeOllama {

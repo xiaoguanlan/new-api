@@ -1,0 +1,160 @@
+package controller
+
+import (
+	"strings"
+
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/logger"
+	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/pkg/jsplugin"
+	"github.com/QuantumNous/new-api/setting"
+	"github.com/gin-gonic/gin"
+)
+
+// taskPluginSettingsView is what the administration UI renders: the declared
+// field shape, the stored values, and the failure that keeps stored values
+// from being applied.
+type taskPluginSettingsView struct {
+	PluginKey     string                   `json:"plugin_key"`
+	Schema        *jsplugin.SettingsSchema `json:"schema"`
+	Settings      map[string]any           `json:"settings"`
+	DerivedModels []string                 `json:"derived_models"`
+	SettingsError string                   `json:"settings_error,omitempty"`
+	HasApplyHook  bool                     `json:"has_apply_hook"`
+}
+
+func newTaskPluginSettingsView(plugin *jsplugin.LoadedPlugin) taskPluginSettingsView {
+	key := plugin.Meta.Key
+	view := taskPluginSettingsView{
+		PluginKey:     key,
+		Schema:        plugin.Meta.Settings,
+		Settings:      jsplugin.DefaultRegistry.PluginSettings(key),
+		SettingsError: jsplugin.DefaultRegistry.SettingsErrors()[key],
+		HasApplyHook:  plugin.Meta.Settings != nil && plugin.Engine.HasExport("applySettings"),
+	}
+	if view.Settings == nil {
+		view.Settings = plugin.Meta.SettingsDefaults()
+	}
+	view.DerivedModels = settingsDerivedModels(key, plugin.Meta.Models)
+	return view
+}
+
+// settingsDerivedModels lists the models settings add, so the UI can point at
+// what still needs pricing.
+func settingsDerivedModels(key string, models []string) []string {
+	base, ok := jsplugin.DefaultRegistry.BasePlugin(key)
+	if !ok {
+		return nil
+	}
+	declared := make(map[string]struct{}, len(base.Meta.Models))
+	for _, modelName := range base.Meta.Models {
+		declared[strings.ToLower(modelName)] = struct{}{}
+	}
+	derived := make([]string, 0, len(models))
+	for _, modelName := range models {
+		if _, exists := declared[strings.ToLower(modelName)]; !exists {
+			derived = append(derived, modelName)
+		}
+	}
+	return derived
+}
+
+func GetTaskPluginSettings(c *gin.Context) {
+	plugin, ok := jsplugin.DefaultRegistry.Get(c.Param("key"))
+	if !ok {
+		common.ApiErrorMsg(c, "task plugin not found")
+		return
+	}
+	if plugin.Meta.Settings == nil {
+		common.ApiErrorMsg(c, "this plugin does not accept settings")
+		return
+	}
+	common.ApiSuccess(c, newTaskPluginSettingsView(plugin))
+}
+
+type taskPluginSettingsRequest struct {
+	Settings map[string]any `json:"settings"`
+	// Reset clears the stored configuration instead of saving a new object.
+	Reset bool `json:"reset"`
+}
+
+func PutTaskPluginSettings(c *gin.Context) {
+	key := c.Param("key")
+	var request taskPluginSettingsRequest
+	if err := c.ShouldBindJSON(&request); err != nil {
+		common.ApiErrorMsg(c, err.Error())
+		return
+	}
+	base, ok := jsplugin.DefaultRegistry.BasePlugin(key)
+	if !ok {
+		common.ApiErrorMsg(c, "task plugin not found")
+		return
+	}
+	if base.Meta.Settings == nil {
+		common.ApiErrorMsg(c, "this plugin does not accept settings")
+		return
+	}
+	next := setting.GetTaskPluginSettings()
+	if request.Reset {
+		delete(next, key)
+	} else {
+		settings := request.Settings
+		if settings == nil {
+			settings = map[string]any{}
+		}
+		// Reject a draft that cannot be applied or that collides with another
+		// plugin's models before anything is written.
+		if _, err := jsplugin.DefaultRegistry.ValidateSettingsChange(key, settings); err != nil {
+			common.ApiError(c, err)
+			return
+		}
+		next[key] = settings
+	}
+	value, err := setting.SetTaskPluginSettingsOption(next)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	if err = model.UpdateOption(setting.TaskPluginSettingsKey, value); err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	plugin, ok := jsplugin.DefaultRegistry.Get(key)
+	if !ok {
+		common.ApiErrorMsg(c, "task plugin not found")
+		return
+	}
+	logger.LogDebug(c, "task_plugin subsystem=settings event=saved plugin=%q configured=%t", key, !request.Reset)
+	common.ApiSuccess(c, newTaskPluginSettingsView(plugin))
+}
+
+type taskPluginUpstreamModelsRequest struct {
+	ChannelID int `json:"channel_id" binding:"required"`
+}
+
+// FetchTaskPluginUpstreamModels answers the models one bound channel's
+// upstream currently advertises, so the administrator can add or remap them in
+// the settings editor. It reuses the channel model fetch, which keeps
+// credentials on the channel and respects the plugin's own endpoints.
+func FetchTaskPluginUpstreamModels(c *gin.Context) {
+	var request taskPluginUpstreamModelsRequest
+	if err := c.ShouldBindJSON(&request); err != nil {
+		common.ApiErrorMsg(c, err.Error())
+		return
+	}
+	channel, err := model.GetChannelById(request.ChannelID, true)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	if channel.Type != 60 && channel.Type != 61 {
+		common.ApiErrorMsg(c, "channel is not a task plugin channel")
+		return
+	}
+	models, err := fetchChannelUpstreamModelIDs(channel)
+	if err != nil {
+		common.ApiErrorT(c, "Failed to fetch models: {{error}}", map[string]any{"error": err.Error()})
+		return
+	}
+	common.ApiSuccess(c, gin.H{"models": models})
+}

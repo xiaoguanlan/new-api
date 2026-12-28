@@ -296,6 +296,10 @@ type RouteRequestContext struct {
 	Body        any                 `json:"body"`
 	Files       []map[string]any    `json:"-"`
 	RequestBody any                 `json:"-"`
+	// Settings is the administrator configuration of the plugin decoding this
+	// request, so a decode hook shapes the request the same way the driver
+	// hooks that receive the same settings will.
+	Settings map[string]any `json:"-"`
 	// BodyText is the JSON body as the client sent it, which JSValueFor
 	// gives to plugins that preserve JSON order; Body stays the Go value the
 	// host reads. Body storage never changes these bytes, which the engine
@@ -332,6 +336,11 @@ func (r RouteRequestContext) JSValueFor(meta Meta) map[string]any {
 	value := r.JSValue()
 	if len(r.BodyText) > 0 && meta.PreservesJSONOrder() {
 		value["body"] = map[string]any{"kind": string(BodyJSON), "value": RawJSON(r.BodyText)}
+	}
+	if len(r.Settings) > 0 {
+		// The engine hands each runtime its own copy on first read, so the
+		// stored settings object is never mutated by a hook.
+		value["settings"] = r.Settings
 	}
 	return value
 }
