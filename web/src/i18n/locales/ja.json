@@ -7391,7 +7391,6 @@
     "Percentage of the paid amount granted to the invitee.": "Percentage of the paid amount granted to the invitee.",
     "Only users registering inside this window become eligible. Leave empty for no limit.": "Only users registering inside this window become eligible. Leave empty for no limit.",
     "Eligibility granted before the end time continues after the window closes.": "Eligibility granted before the end time continues after the window closes.",
-    "Invited users registered while the switch is on and within the time window receive a commission on top-ups, redemption codes and admin quota increases. Turning off a user's switch stops commissions for both sides.": "Invited users registered while the switch is on and within the time window receive a commission on top-ups, redemption codes and admin quota increases. Turning off a user's switch stops commissions for both sides.",
     "Real-time master switch. When disabled, no new commissions are granted.": "Real-time master switch. When disabled, no new commissions are granted.",
     "Local media cache": "Local media cache",
     "Cache generated videos, images and audio on local disk and serve them without exposing upstream URLs.": "Cache generated videos, images and audio on local disk and serve them without exposing upstream URLs.",
@@ -7462,6 +7461,24 @@
     "Min seconds": "最小秒数",
     "Max seconds": "最大秒数",
     "These entries are the complete standalone model list; remove a row to stop publishing that model.": "これらの項目が単独モデルの完全な一覧です。行を削除するとそのモデルの公開を停止します。",
-    "Every model published by this configuration needs its own price before it can be called.": "この設定で公開される各モデルは、呼び出す前に個別の価格設定が必要です。"
+    "Every model published by this configuration needs its own price before it can be called.": "この設定で公開される各モデルは、呼び出す前に個別の価格設定が必要です。",
+    "Clear all configured models": "Clear all configured models",
+    "Cleared all configured models": "Cleared all configured models",
+    "Configure all fetched models": "Configure all fetched models",
+    "Configured {{count}} fetched models": "Configured {{count}} fetched models",
+    "All fetched models are already configured": "All fetched models are already configured",
+    "Adds every fetched model row and saves the settings.": "Adds every fetched model row and saves the settings.",
+    "Second-level inviter registration reward": "Second-level inviter registration reward",
+    "Fixed quota granted to the inviter of the direct inviter.": "Fixed quota granted to the inviter of the direct inviter.",
+    "Enable second-level recharge commission": "Enable second-level recharge commission",
+    "Grant a separate commission to the inviter of the direct inviter.": "Grant a separate commission to the inviter of the direct inviter.",
+    "Second-level inviter commission rate (%)": "Second-level inviter commission rate (%)",
+    "Percentage of the original credited amount granted to the second-level inviter.": "Percentage of the original credited amount granted to the second-level inviter.",
+    "Your inviter may receive {{quota}} when a user you invite registers.": "Your inviter may receive {{quota}} when a user you invite registers.",
+    "Your inviter may receive {{rate}}% of the original credited amount when your invitee tops up, redeems quota, or receives an admin quota increase.": "Your inviter may receive {{rate}}% of the original credited amount when your invitee tops up, redeems quota, or receives an admin quota increase.",
+    "Enable second-level registration reward": "Enable second-level registration reward",
+    "Invite registration reward (second-level inviter)": "Invite registration reward (second-level inviter)",
+    "Recharge commission (second-level inviter)": "Recharge commission (second-level inviter)",
+    "Eligible invited users can earn commissions on top-ups, redemption codes and admin quota increases. Each user switch only controls commissions paid to that user.": "対象となる招待ユーザーは、チャージ、引換コード、管理者によるクォータ追加で報酬を受け取れます。各ユーザーのスイッチは、そのユーザーに支払われる報酬のみを制御します。"
   }
 }

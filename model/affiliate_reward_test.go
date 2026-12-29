@@ -79,9 +79,9 @@ func TestApplyRechargeCommissionStopsWhenDisabled(t *testing.T) {
 	}))
 	var got User
 	require.NoError(t, DB.First(&got, inviter.Id).Error)
-	assert.Zero(t, got.AffQuota)
+	assert.Equal(t, 250000, got.AffQuota)
 
-	// Inviter-level off switch stops commissions for both sides.
+	// The direct inviter's switch does not suppress the invitee's own reward.
 	enabled := true
 	require.NoError(t, DB.Model(&User{}).Where("id = ?", invitee.Id).Updates(map[string]any{"aff_commission_enabled": &enabled}).Error)
 	require.NoError(t, DB.Model(&User{}).Where("id = ?", inviter.Id).Updates(map[string]any{"aff_commission_enabled": &disabled}).Error)
@@ -89,7 +89,78 @@ func TestApplyRechargeCommissionStopsWhenDisabled(t *testing.T) {
 		return ApplyRechargeCommissionTx(tx, invitee.Id, AffiliateRewardSourceTopup, "TRADE-3", 10, 5_000_000)
 	}))
 	require.NoError(t, DB.First(&got, inviter.Id).Error)
-	assert.Zero(t, got.AffQuota)
+	assert.Equal(t, 250000, got.AffQuota)
+	var gotInvitee User
+	require.NoError(t, DB.First(&gotInvitee, invitee.Id).Error)
+	assert.Equal(t, 250000, gotInvitee.AffQuota)
+}
+
+func TestApplyRechargeCommissionGrantsSecondLevelFromOriginalBase(t *testing.T) {
+	truncateTables(t)
+	resetCommissionSettingForTest(t)
+	oldQPU := common.QuotaPerUnit
+	common.QuotaPerUnit = 500000
+	t.Cleanup(func() { common.QuotaPerUnit = oldQPU })
+
+	secondLevel := User{Username: "commission-second", Password: "x", AffCode: "commission-second"}
+	inviter := User{Username: "commission-direct", Password: "x", AffCode: "commission-direct", InviterId: 0}
+	require.NoError(t, DB.Create(&secondLevel).Error)
+	inviter.InviterId = secondLevel.Id
+	require.NoError(t, DB.Create(&inviter).Error)
+	invitee := User{Username: "commission-third", Password: "x", AffCode: "commission-third", InviterId: inviter.Id, AffCommissionEnrolledAt: common.GetTimestamp()}
+	require.NoError(t, DB.Create(&invitee).Error)
+	setCommissionSettingForTest(true, 3, 1)
+	operation_setting.WithQuotaSettingLock(func(s *operation_setting.QuotaSetting) {
+		s.RechargeCommissionSecondLevelEnabled = true
+		s.RechargeCommissionSecondLevelRate = 2
+	})
+
+	require.NoError(t, DB.Transaction(func(tx *gorm.DB) error {
+		return ApplyRechargeCommissionTx(tx, invitee.Id, AffiliateRewardSourceRedemption, "SECOND-LEVEL-1", 10, 0)
+	}))
+	var gotSecond, gotInviter, gotInvitee User
+	require.NoError(t, DB.First(&gotSecond, secondLevel.Id).Error)
+	require.NoError(t, DB.First(&gotInviter, inviter.Id).Error)
+	require.NoError(t, DB.First(&gotInvitee, invitee.Id).Error)
+	assert.Equal(t, 100000, gotSecond.AffQuota)
+	assert.Equal(t, 150000, gotInviter.AffQuota)
+	assert.Equal(t, 50000, gotInvitee.AffQuota)
+
+	var secondRecord AffiliateRewardRecord
+	require.NoError(t, DB.Where("user_id = ? AND role = ?", secondLevel.Id, AffiliateRewardRoleSecondLevelInviter).First(&secondRecord).Error)
+	assert.Equal(t, int64(5000000), secondRecord.BaseQuota)
+	assert.Equal(t, 2.0, secondRecord.Rate)
+	assert.Equal(t, int64(100000), secondRecord.Quota)
+}
+
+func TestRecordInviteRewardsCreditsEnabledSecondLevel(t *testing.T) {
+	truncateTables(t)
+	oldEnabled := common.SecondLevelInviteRewardEnabled
+	oldQuota := common.QuotaForSecondLevelInviter
+	t.Cleanup(func() {
+		common.SecondLevelInviteRewardEnabled = oldEnabled
+		common.QuotaForSecondLevelInviter = oldQuota
+	})
+
+	secondLevel := User{Username: "registration-second", Password: "x", AffCode: "registration-second"}
+	require.NoError(t, DB.Create(&secondLevel).Error)
+	inviter := User{Username: "registration-direct", Password: "x", AffCode: "registration-direct", InviterId: secondLevel.Id}
+	require.NoError(t, DB.Create(&inviter).Error)
+	invitee := User{Username: "registration-invitee", Password: "x", AffCode: "registration-invitee", InviterId: inviter.Id}
+	require.NoError(t, DB.Create(&invitee).Error)
+
+	common.SecondLevelInviteRewardEnabled = true
+	common.QuotaForSecondLevelInviter = 1234
+	RecordInviteRewards(invitee.Id, inviter.Id)
+
+	var got User
+	require.NoError(t, DB.First(&got, secondLevel.Id).Error)
+	assert.Equal(t, 1234, got.AffQuota)
+	assert.Equal(t, 1234, got.AffHistoryQuota)
+	var record AffiliateRewardRecord
+	require.NoError(t, DB.Where("user_id = ? AND role = ?", secondLevel.Id, AffiliateRewardRoleSecondLevelInviter).First(&record).Error)
+	assert.Equal(t, AffiliateRewardTypeInviteRegister, record.Type)
+	assert.Equal(t, int64(1234), record.Quota)
 }
 
 func TestTopUpCompletionGrantsRechargeCommissionForEpay(t *testing.T) {

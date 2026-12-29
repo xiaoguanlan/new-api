@@ -19,26 +19,30 @@ type QuotaSetting struct {
 	PostPaidTaskModels string `json:"post_paid_task_models"`
 
 	// RechargeCommissionEnabled 是充值返佣的实时总开关，关闭后立即停止发放。
-	RechargeCommissionEnabled bool `json:"recharge_commission_enabled"`
+	RechargeCommissionEnabled            bool `json:"recharge_commission_enabled"`
+	RechargeCommissionSecondLevelEnabled bool `json:"recharge_commission_second_level_enabled"`
 	// RechargeCommissionStartTime / EndTime 是 Unix 秒；0 表示不限。
 	// 二者只决定注册时是否获得返佣资格，不限制已获资格用户的后续返佣。
 	RechargeCommissionStartTime int64 `json:"recharge_commission_start_time"`
 	RechargeCommissionEndTime   int64 `json:"recharge_commission_end_time"`
 	// 返佣比例，单位 %，0–100。
-	RechargeCommissionInviterRate float64 `json:"recharge_commission_inviter_rate"`
-	RechargeCommissionInviteeRate float64 `json:"recharge_commission_invitee_rate"`
+	RechargeCommissionInviterRate     float64 `json:"recharge_commission_inviter_rate"`
+	RechargeCommissionInviteeRate     float64 `json:"recharge_commission_invitee_rate"`
+	RechargeCommissionSecondLevelRate float64 `json:"recharge_commission_second_level_rate"`
 }
 
 // 默认配置
 var quotaSetting = QuotaSetting{
-	EnableFreeModelPreConsume:     true,
-	TrustQuotaUSD:                 10,
-	PreConsumeMultiplier:          1,
-	RechargeCommissionEnabled:     false,
-	RechargeCommissionStartTime:   0,
-	RechargeCommissionEndTime:     0,
-	RechargeCommissionInviterRate: 0,
-	RechargeCommissionInviteeRate: 0,
+	EnableFreeModelPreConsume:            true,
+	TrustQuotaUSD:                        10,
+	PreConsumeMultiplier:                 1,
+	RechargeCommissionEnabled:            false,
+	RechargeCommissionSecondLevelEnabled: false,
+	RechargeCommissionStartTime:          0,
+	RechargeCommissionEndTime:            0,
+	RechargeCommissionInviterRate:        0,
+	RechargeCommissionInviteeRate:        0,
+	RechargeCommissionSecondLevelRate:    0,
 }
 
 func init() {
@@ -97,6 +101,10 @@ func validateRechargeCommissionOption(key, value string) error {
 		if _, err := strconv.ParseBool(strings.TrimSpace(value)); err != nil {
 			return fmt.Errorf("quota_setting.recharge_commission_enabled must be a boolean")
 		}
+	case "quota_setting.recharge_commission_second_level_enabled":
+		if _, err := strconv.ParseBool(strings.TrimSpace(value)); err != nil {
+			return fmt.Errorf("quota_setting.recharge_commission_second_level_enabled must be a boolean")
+		}
 	case "quota_setting.recharge_commission_start_time", "quota_setting.recharge_commission_end_time":
 		number, err := strconv.ParseInt(strings.TrimSpace(value), 10, 64)
 		if err != nil || number < 0 {
@@ -111,7 +119,7 @@ func validateRechargeCommissionOption(key, value string) error {
 		if start > 0 && end > 0 && end <= start {
 			return fmt.Errorf("quota_setting.recharge_commission_end_time must be greater than start time")
 		}
-	case "quota_setting.recharge_commission_inviter_rate", "quota_setting.recharge_commission_invitee_rate":
+	case "quota_setting.recharge_commission_inviter_rate", "quota_setting.recharge_commission_invitee_rate", "quota_setting.recharge_commission_second_level_rate":
 		number, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
 		if err != nil || math.IsNaN(number) || math.IsInf(number, 0) || number < 0 || number > 100 {
 			return fmt.Errorf("%s must be a finite number between 0 and 100", key)

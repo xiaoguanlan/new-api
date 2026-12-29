@@ -275,6 +275,8 @@ export type BillingSettings = {
   QuotaForNewUser: number
   QuotaForInviter: number
   QuotaForInvitee: number
+  QuotaForSecondLevelInviter: number
+  SecondLevelInviteRewardEnabled: boolean
   TopUpLink: string
   'quota_setting.enable_free_model_pre_consume': boolean
   'quota_setting.trust_quota_usd': number
@@ -284,6 +286,8 @@ export type BillingSettings = {
   'quota_setting.recharge_commission_end_time': number
   'quota_setting.recharge_commission_inviter_rate': number
   'quota_setting.recharge_commission_invitee_rate': number
+  'quota_setting.recharge_commission_second_level_enabled': boolean
+  'quota_setting.recharge_commission_second_level_rate': number
   QuotaPerUnit: number
   USDExchangeRate: number
   'general_setting.quota_display_type': string

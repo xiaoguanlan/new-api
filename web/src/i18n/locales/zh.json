@@ -7391,7 +7391,6 @@
     "Percentage of the paid amount granted to the invitee.": "按实付金额计算并发放给被邀方。",
     "Only users registering inside this window become eligible. Leave empty for no limit.": "仅窗口内注册的用户获得返佣资格；留空表示不限。",
     "Eligibility granted before the end time continues after the window closes.": "结束时间前获得的资格在窗口结束后继续有效。",
-    "Invited users registered while the switch is on and within the time window receive a commission on top-ups, redemption codes and admin quota increases. Turning off a user's switch stops commissions for both sides.": "开关开启且注册时间在窗口内的被邀请用户，其充值、兑换码和管理员加余额都会产生返佣；关闭某用户的开关后，双方都不再返佣。",
     "Real-time master switch. When disabled, no new commissions are granted.": "实时总开关，关闭后停止发放新的返佣。",
     "Local media cache": "媒体本地缓存",
     "Cache generated videos, images and audio on local disk and serve them without exposing upstream URLs.": "将生成的视频、图片和音频缓存到本地磁盘并直接访问，不暴露上游地址。",
@@ -7468,6 +7467,18 @@
     "Configure all fetched models": "一键配置拉取的全部模型",
     "Configured {{count}} fetched models": "已配置 {{count}} 个拉取的模型",
     "All fetched models are already configured": "拉取的模型均已配置",
-    "Adds every fetched model row and saves the settings.": "将拉取到的全部模型添加为模型行并立即保存设置。"
+    "Adds every fetched model row and saves the settings.": "将拉取到的全部模型添加为模型行并立即保存设置。",
+    "Second-level inviter registration reward": "二级邀请注册奖励",
+    "Fixed quota granted to the inviter of the direct inviter.": "发放给直接邀请人的邀请人的固定额度。",
+    "Enable second-level recharge commission": "启用二级充值返佣",
+    "Grant a separate commission to the inviter of the direct inviter.": "单独向直接邀请人的邀请人发放返佣。",
+    "Second-level inviter commission rate (%)": "二级邀请人返佣比例（%）",
+    "Percentage of the original credited amount granted to the second-level inviter.": "按原始入账金额发放给二级邀请人的比例。",
+    "Your inviter may receive {{quota}} when a user you invite registers.": "您邀请的用户注册后，您的邀请人可获得 {{quota}}。",
+    "Your inviter may receive {{rate}}% of the original credited amount when your invitee tops up, redeems quota, or receives an admin quota increase.": "您邀请的用户充值、兑换额度或获管理员加额时，您的邀请人可获得原始入账金额的 {{rate}}%。",
+    "Enable second-level registration reward": "启用二级邀请注册奖励",
+    "Invite registration reward (second-level inviter)": "邀请注册奖励（二级邀请人）",
+    "Recharge commission (second-level inviter)": "充值返佣（二级邀请人）",
+    "Eligible invited users can earn commissions on top-ups, redemption codes and admin quota increases. Each user switch only controls commissions paid to that user.": "符合条件的被邀请用户可从充值、兑换码和管理员加额中获得返佣。每位用户的开关只控制发放给该用户的返佣。"
   }
 }

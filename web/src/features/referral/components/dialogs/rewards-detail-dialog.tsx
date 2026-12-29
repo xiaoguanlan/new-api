@@ -35,9 +35,15 @@ interface RewardsDetailDialogProps {
 
 function rewardTypeLabel(record: AffiliateRewardRecord, t: (key: string) => string) {
   if (record.type === 'invite_register') {
+    if (record.role === 'inviter_l2') {
+      return t('Invite registration reward (second-level inviter)')
+    }
     return record.role === 'inviter'
       ? t('Invite registration reward (inviter)')
       : t('Invite registration reward (invitee)')
+  }
+  if (record.role === 'inviter_l2') {
+    return t('Recharge commission (second-level inviter)')
   }
   return record.role === 'inviter'
     ? t('Recharge commission (inviter)')

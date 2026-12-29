@@ -64,6 +64,8 @@ const BILLING_SECTIONS = [
           QuotaForNewUser: settings.QuotaForNewUser,
           QuotaForInviter: settings.QuotaForInviter,
           QuotaForInvitee: settings.QuotaForInvitee,
+          QuotaForSecondLevelInviter: settings.QuotaForSecondLevelInviter,
+          SecondLevelInviteRewardEnabled: settings.SecondLevelInviteRewardEnabled,
           TopUpLink: settings.TopUpLink,
           quota_setting: {
             trust_quota_usd: settings['quota_setting.trust_quota_usd'],
@@ -81,6 +83,10 @@ const BILLING_SECTIONS = [
               settings['quota_setting.recharge_commission_inviter_rate'],
             recharge_commission_invitee_rate:
               settings['quota_setting.recharge_commission_invitee_rate'],
+            recharge_commission_second_level_enabled:
+              settings['quota_setting.recharge_commission_second_level_enabled'],
+            recharge_commission_second_level_rate:
+              settings['quota_setting.recharge_commission_second_level_rate'],
           },
         }}
         complianceConfirmed={

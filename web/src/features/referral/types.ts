@@ -46,7 +46,7 @@ export interface AffiliateRewardRecord {
   user_id: number
   counterparty_user_id: number
   type: 'invite_register' | 'recharge_commission'
-  role: 'inviter' | 'invitee'
+  role: 'inviter' | 'invitee' | 'inviter_l2'
   source: string
   source_id: string
   base_money: number

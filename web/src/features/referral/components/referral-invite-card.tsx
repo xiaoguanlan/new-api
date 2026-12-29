@@ -45,8 +45,10 @@ export function ReferralInviteCard(props: ReferralInviteCardProps) {
   const commissionActive = commission?.enabled === true
   const inviterRate = commissionActive ? (commission?.inviter_rate ?? 0) : 0
   const inviteeRate = commissionActive ? (commission?.invitee_rate ?? 0) : 0
+  const secondLevelRate = commissionActive && commission?.second_level_enabled ? (commission?.second_level_rate ?? 0) : 0
   const inviterRegistrationQuota = props.registrationRewards?.inviter_quota ?? 0
   const inviteeRegistrationQuota = props.registrationRewards?.invitee_quota ?? 0
+  const secondLevelRegistrationQuota = props.registrationRewards?.second_level_inviter_quota ?? 0
   const windowStart = commission?.start_time
     ? formatTimestampToDate(commission.start_time, 'seconds')
     : ''
@@ -170,6 +172,7 @@ export function ReferralInviteCard(props: ReferralInviteCardProps) {
                   )}
                 </li>
               ) : null}
+              {secondLevelRegistrationQuota > 0 ? <li>{t('Your inviter may receive {{quota}} when a user you invite registers.', { quota: formatQuota(secondLevelRegistrationQuota) })}</li> : null}
               {inviterRate > 0 ? (
                 <li>
                   {t(
@@ -186,6 +189,7 @@ export function ReferralInviteCard(props: ReferralInviteCardProps) {
                   )}
                 </li>
               ) : null}
+              {secondLevelRate > 0 ? <li>{t('Your inviter may receive {{rate}}% of the original credited amount when your invitee tops up, redeems quota, or receives an admin quota increase.', { rate: secondLevelRate })}</li> : null}
               <li>
                 {t(
                   'Reward quota can be transferred to your account balance at any time.'

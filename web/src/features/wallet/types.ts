@@ -165,12 +165,15 @@ export interface InviteRegistrationRewardInfo {
   inviter_quota: number
   /** Reward quota granted to the invited user after registration */
   invitee_quota: number
+  second_level_inviter_quota?: number
 }
 
 export interface RechargeCommissionInfo {
   enabled: boolean
   inviter_rate: number
   invitee_rate: number
+  second_level_enabled?: boolean
+  second_level_rate?: number
   start_time: number
   end_time: number
   eligible: boolean

@@ -616,8 +616,9 @@ func AdminCompleteTopUp(c *gin.Context) {
 }
 
 type inviteRegistrationRewardInfo struct {
-	InviterQuota int `json:"inviter_quota"`
-	InviteeQuota int `json:"invitee_quota"`
+	InviterQuota            int `json:"inviter_quota"`
+	InviteeQuota            int `json:"invitee_quota"`
+	SecondLevelInviterQuota int `json:"second_level_inviter_quota"`
 }
 
 // buildInviteRegistrationRewardInfo exposes the registration rewards that are
@@ -627,31 +628,40 @@ func buildInviteRegistrationRewardInfo(complianceConfirmed bool) inviteRegistrat
 	if !complianceConfirmed {
 		return inviteRegistrationRewardInfo{}
 	}
+	secondLevelQuota := 0
+	if common.SecondLevelInviteRewardEnabled {
+		secondLevelQuota = max(common.QuotaForSecondLevelInviter, 0)
+	}
 	return inviteRegistrationRewardInfo{
-		InviterQuota: max(common.QuotaForInviter, 0),
-		InviteeQuota: max(common.QuotaForInvitee, 0),
+		InviterQuota:            max(common.QuotaForInviter, 0),
+		InviteeQuota:            max(common.QuotaForInvitee, 0),
+		SecondLevelInviterQuota: secondLevelQuota,
 	}
 }
 
 type rechargeCommissionInfo struct {
-	Enabled       bool    `json:"enabled"`
-	InviterRate   float64 `json:"inviter_rate"`
-	InviteeRate   float64 `json:"invitee_rate"`
-	StartTime     int64   `json:"start_time"`
-	EndTime       int64   `json:"end_time"`
-	Eligible      bool    `json:"eligible"`
-	UserSwitchOff bool    `json:"user_switch_off"`
+	Enabled            bool    `json:"enabled"`
+	InviterRate        float64 `json:"inviter_rate"`
+	InviteeRate        float64 `json:"invitee_rate"`
+	SecondLevelEnabled bool    `json:"second_level_enabled"`
+	SecondLevelRate    float64 `json:"second_level_rate"`
+	StartTime          int64   `json:"start_time"`
+	EndTime            int64   `json:"end_time"`
+	Eligible           bool    `json:"eligible"`
+	UserSwitchOff      bool    `json:"user_switch_off"`
 }
 
 func buildRechargeCommissionInfo(userId int) rechargeCommissionInfo {
 	quotaSetting := operation_setting.GetQuotaSetting()
 	inviterRate, inviteeRate := operation_setting.RechargeCommissionRates()
 	info := rechargeCommissionInfo{
-		Enabled:     quotaSetting.RechargeCommissionEnabled,
-		InviterRate: inviterRate,
-		InviteeRate: inviteeRate,
-		StartTime:   quotaSetting.RechargeCommissionStartTime,
-		EndTime:     quotaSetting.RechargeCommissionEndTime,
+		Enabled:            quotaSetting.RechargeCommissionEnabled,
+		InviterRate:        inviterRate,
+		InviteeRate:        inviteeRate,
+		SecondLevelEnabled: quotaSetting.RechargeCommissionSecondLevelEnabled,
+		SecondLevelRate:    quotaSetting.RechargeCommissionSecondLevelRate,
+		StartTime:          quotaSetting.RechargeCommissionStartTime,
+		EndTime:            quotaSetting.RechargeCommissionEndTime,
 	}
 	user, err := model.GetUserById(userId, false)
 	if err == nil && user != nil {

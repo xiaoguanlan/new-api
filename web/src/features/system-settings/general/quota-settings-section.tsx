@@ -56,6 +56,8 @@ const quotaSchema = z.object({
   QuotaForNewUser: z.coerce.number().min(0),
   QuotaForInviter: z.coerce.number().min(0),
   QuotaForInvitee: z.coerce.number().min(0),
+  QuotaForSecondLevelInviter: z.coerce.number().min(0),
+  SecondLevelInviteRewardEnabled: z.boolean(),
   TopUpLink: z.string(),
   quota_setting: z.object({
     enable_free_model_pre_consume: z.boolean(),
@@ -75,6 +77,8 @@ const quotaSchema = z.object({
     recharge_commission_end_time: z.coerce.number().min(0),
     recharge_commission_inviter_rate: z.coerce.number().min(0).max(100),
     recharge_commission_invitee_rate: z.coerce.number().min(0).max(100),
+    recharge_commission_second_level_enabled: z.boolean(),
+    recharge_commission_second_level_rate: z.coerce.number().min(0).max(100),
   }),
 })
 
@@ -285,6 +289,37 @@ export function QuotaSettingsSection({
               )}
             />
 
+            <FormField
+              control={form.control}
+              name='QuotaForSecondLevelInviter'
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>{t('Second-level inviter registration reward')}</FormLabel>
+                  <FormControl>
+                    <Input type='number' min={0} value={field.value ?? ''} onChange={handleNumberChange(field.onChange)} name={field.name} onBlur={field.onBlur} ref={field.ref} />
+                  </FormControl>
+                  <FormDescription>{t('Fixed quota granted to the inviter of the direct inviter.')}</FormDescription>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+
+            <SettingsFormGridItem span='full'>
+              <FormField
+                control={form.control}
+                name='SecondLevelInviteRewardEnabled'
+                render={({ field }) => (
+                  <SettingsSwitchItem>
+                    <SettingsSwitchContent>
+                      <FormLabel>{t('Enable second-level registration reward')}</FormLabel>
+                      <FormDescription>{t('Grant the configured fixed quota to the inviter of the direct inviter when an invited user registers.')}</FormDescription>
+                    </SettingsSwitchContent>
+                    <FormControl><Switch checked={field.value} onCheckedChange={field.onChange} /></FormControl>
+                  </SettingsSwitchItem>
+                )}
+              />
+            </SettingsFormGridItem>
+
             <SettingsFormGridItem span='full'>
               <FormField
                 control={form.control}
@@ -316,7 +351,7 @@ export function QuotaSettingsSection({
                 <h4 className='font-medium'>{t('Recharge Commission')}</h4>
                 <p className='text-muted-foreground text-xs'>
                   {t(
-                    'Invited users registered while the switch is on and within the time window receive a commission on top-ups, redemption codes and admin quota increases. Turning off a user\'s switch stops commissions for both sides.'
+                    'Eligible invited users can earn commissions on top-ups, redemption codes and admin quota increases. Each user switch only controls commissions paid to that user.'
                   )}
                 </p>
               </div>
@@ -452,6 +487,35 @@ export function QuotaSettingsSection({
                   <FormDescription>
                     {t('Percentage of the paid amount granted to the invitee.')}
                   </FormDescription>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+
+            <SettingsFormGridItem span='full'>
+              <FormField
+                control={form.control}
+                name='quota_setting.recharge_commission_second_level_enabled'
+                render={({ field }) => (
+                  <SettingsSwitchItem>
+                    <SettingsSwitchContent>
+                      <FormLabel>{t('Enable second-level recharge commission')}</FormLabel>
+                      <FormDescription>{t('Grant a separate commission to the inviter of the direct inviter.')}</FormDescription>
+                    </SettingsSwitchContent>
+                    <FormControl><Switch checked={field.value} onCheckedChange={field.onChange} /></FormControl>
+                  </SettingsSwitchItem>
+                )}
+              />
+            </SettingsFormGridItem>
+
+            <FormField
+              control={form.control}
+              name='quota_setting.recharge_commission_second_level_rate'
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>{t('Second-level inviter commission rate (%)')}</FormLabel>
+                  <FormControl><Input type='number' min={0} max={100} step='any' value={field.value ?? ''} onChange={field.onChange} name={field.name} onBlur={field.onBlur} ref={field.ref} /></FormControl>
+                  <FormDescription>{t('Percentage of the original credited amount granted to the second-level inviter.')}</FormDescription>
                   <FormMessage />
                 </FormItem>
               )}

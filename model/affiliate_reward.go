@@ -15,8 +15,9 @@ const (
 	AffiliateRewardTypeInviteRegister     = "invite_register"
 	AffiliateRewardTypeRechargeCommission = "recharge_commission"
 
-	AffiliateRewardRoleInviter = "inviter"
-	AffiliateRewardRoleInvitee = "invitee"
+	AffiliateRewardRoleInviter            = "inviter"
+	AffiliateRewardRoleInvitee            = "invitee"
+	AffiliateRewardRoleSecondLevelInviter = "inviter_l2"
 
 	AffiliateRewardSourceRegister    = "register"
 	AffiliateRewardSourceTopup       = "topup"
@@ -157,6 +158,19 @@ func RecordInviteRewards(userId, inviterId int) {
 			Quota:              int64(common.QuotaForInviter),
 		})
 	}
+	if common.SecondLevelInviteRewardEnabled && common.QuotaForSecondLevelInviter > 0 {
+		var inviter User
+		if DB.Select("id", "inviter_id").First(&inviter, inviterId).Error == nil && inviter.InviterId > 0 {
+			quota := int64(common.QuotaForSecondLevelInviter)
+			if addUserAffiliateQuotaTx(DB, inviter.InviterId, quota) == nil {
+				insertAffiliateRewardRecord(DB, &AffiliateRewardRecord{
+					UserId: inviter.InviterId, CounterpartyUserId: userId,
+					Type: AffiliateRewardTypeInviteRegister, Role: AffiliateRewardRoleSecondLevelInviter,
+					Source: AffiliateRewardSourceRegister, BaseQuota: quota, Quota: quota,
+				})
+			}
+		}
+	}
 }
 
 // commissionQuotaFromBase converts a commission base into quota units: top-up
@@ -206,7 +220,7 @@ func ApplyRechargeCommissionTx(tx *gorm.DB, inviteeId int, source string, source
 		return nil
 	}
 	inviterRate, inviteeRate := operation_setting.RechargeCommissionRates()
-	if inviterRate <= 0 && inviteeRate <= 0 {
+	if inviterRate <= 0 && inviteeRate <= 0 && (!quotaSetting.RechargeCommissionSecondLevelEnabled || quotaSetting.RechargeCommissionSecondLevelRate <= 0) {
 		return nil
 	}
 
@@ -218,18 +232,15 @@ func ApplyRechargeCommissionTx(tx *gorm.DB, inviteeId int, source string, source
 		}
 		return err
 	}
-	if invitee.AffCommissionEnrolledAt <= 0 || invitee.InviterId <= 0 || userAffCommissionDisabled(&invitee) {
+	if invitee.AffCommissionEnrolledAt <= 0 || invitee.InviterId <= 0 {
 		return nil
 	}
 	var inviter User
-	if err := tx.Select("id", "aff_commission_enabled").First(&inviter, invitee.InviterId).Error; err != nil {
+	if err := tx.Select("id", "inviter_id", "aff_commission_enabled").First(&inviter, invitee.InviterId).Error; err != nil {
 		if err == gorm.ErrRecordNotFound {
 			return nil
 		}
 		return err
-	}
-	if userAffCommissionDisabled(&inviter) {
-		return nil
 	}
 
 	baseCommissionQuota := commissionQuotaFromBase(baseMoney, baseQuota)
@@ -237,29 +248,50 @@ func ApplyRechargeCommissionTx(tx *gorm.DB, inviteeId int, source string, source
 		return nil
 	}
 
-	inviterQuota := commissionAmount(baseCommissionQuota, inviterRate)
-	if inviterQuota > 0 {
-		if err := addUserAffiliateQuotaTx(tx, inviter.Id, inviterQuota); err != nil {
-			if err == gorm.ErrRecordNotFound {
-				return nil
+	if !userAffCommissionDisabled(&inviter) {
+		inviterQuota := commissionAmount(baseCommissionQuota, inviterRate)
+		if inviterQuota > 0 {
+			if err := addUserAffiliateQuotaTx(tx, inviter.Id, inviterQuota); err != nil {
+				if err == gorm.ErrRecordNotFound {
+					return nil
+				}
+				return err
 			}
-			return err
+			insertAffiliateRewardRecord(tx, &AffiliateRewardRecord{
+				UserId:             inviter.Id,
+				CounterpartyUserId: invitee.Id,
+				Type:               AffiliateRewardTypeRechargeCommission,
+				Role:               AffiliateRewardRoleInviter,
+				Source:             source,
+				SourceId:           sourceId,
+				BaseMoney:          baseMoney,
+				BaseQuota:          baseCommissionQuota,
+				Rate:               inviterRate,
+				Quota:              inviterQuota,
+			})
 		}
-		insertAffiliateRewardRecord(tx, &AffiliateRewardRecord{
-			UserId:             inviter.Id,
-			CounterpartyUserId: invitee.Id,
-			Type:               AffiliateRewardTypeRechargeCommission,
-			Role:               AffiliateRewardRoleInviter,
-			Source:             source,
-			SourceId:           sourceId,
-			BaseMoney:          baseMoney,
-			BaseQuota:          baseCommissionQuota,
-			Rate:               inviterRate,
-			Quota:              inviterQuota,
-		})
+	}
+	if quotaSetting.RechargeCommissionSecondLevelEnabled && quotaSetting.RechargeCommissionSecondLevelRate > 0 && inviter.InviterId > 0 {
+		var secondLevel User
+		if err := tx.Select("id", "aff_commission_enabled").First(&secondLevel, inviter.InviterId).Error; err != nil {
+			if err != gorm.ErrRecordNotFound {
+				return err
+			}
+		} else if !userAffCommissionDisabled(&secondLevel) {
+			quota := commissionAmount(baseCommissionQuota, quotaSetting.RechargeCommissionSecondLevelRate)
+			if quota > 0 {
+				if err := addUserAffiliateQuotaTx(tx, secondLevel.Id, quota); err != nil {
+					if err != gorm.ErrRecordNotFound {
+						return err
+					}
+				} else {
+					insertAffiliateRewardRecord(tx, &AffiliateRewardRecord{UserId: secondLevel.Id, CounterpartyUserId: invitee.Id, Type: AffiliateRewardTypeRechargeCommission, Role: AffiliateRewardRoleSecondLevelInviter, Source: source, SourceId: sourceId, BaseMoney: baseMoney, BaseQuota: baseCommissionQuota, Rate: quotaSetting.RechargeCommissionSecondLevelRate, Quota: quota})
+				}
+			}
+		}
 	}
 	inviteeQuota := commissionAmount(baseCommissionQuota, inviteeRate)
-	if inviteeQuota > 0 {
+	if inviteeQuota > 0 && !userAffCommissionDisabled(&invitee) {
 		if err := addUserAffiliateQuotaTx(tx, invitee.Id, inviteeQuota); err != nil {
 			if err == gorm.ErrRecordNotFound {
 				return nil
