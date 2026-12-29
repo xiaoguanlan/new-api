@@ -7481,8 +7481,8 @@
     "Recharge commission (second-level inviter)": "Recharge commission (second-level inviter)",
     "Eligible invited users can earn commissions on top-ups, redemption codes and admin quota increases. Each user switch only controls commissions paid to that user.": "対象となる招待ユーザーは、チャージ、引換コード、管理者によるクォータ追加で報酬を受け取れます。各ユーザーのスイッチは、そのユーザーに支払われる報酬のみを制御します。",
     "Share your invite code or link to invite new users to register.": "招待コードまたは招待リンクを共有して、新しいユーザーを招待してください。",
-    "Level 1 reward {{rate}}%: When a friend you invited directly tops up, you receive {{rate}}% of the amount they paid as reward quota.": "1段階目の還元 {{rate}}%：あなたが直接招待した友人がチャージすると、支払額の{{rate}}%が還元クォータとして付与されます。",
-    "Level 2 reward {{rate}}%: When a user invited by your friend tops up, you receive {{rate}}% of the amount they paid as reward quota.": "2段階目の還元 {{rate}}%：あなたの友人が招待したユーザーがチャージすると、支払額の{{rate}}%が還元クォータとして付与されます。",
-    "The invited friend also receives {{rate}}% of the amount they paid as reward quota.": "招待された友人も、支払額の{{rate}}%を還元クォータとして受け取れます。"
+    "Level 1 reward: When a friend you invited directly tops up, you receive {{rate}}% of the amount they paid as reward quota.": "1段階目の還元：あなたが直接招待した友人がチャージすると、支払額の{{rate}}%が還元クォータとして付与されます。",
+    "The invited friend receives {{rate}}% of the amount they paid as reward quota.": "招待された友人は、支払額の{{rate}}%を還元クォータとして受け取れます。",
+    "Level 2 reward: When a user invited by your friend tops up, you receive {{rate}}% of the amount they paid as reward quota.": "2段階目の還元：あなたの友人が招待したユーザーがチャージすると、支払額の{{rate}}%が還元クォータとして付与されます。"
   }
 }

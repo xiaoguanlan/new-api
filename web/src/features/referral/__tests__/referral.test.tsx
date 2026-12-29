@@ -115,7 +115,7 @@ it('shows commission time window and hides zero-percent rates', () => {
   ).toBeVisible()
   expect(
     screen.getByText(
-      /一级返利 3%：您直接邀请的好友充值后，您可获得该笔实付金额的 3%/
+      /一级返利：您直接邀请的好友充值后，您可获得该笔实付金额的 3%/
     )
   ).toBeVisible()
   expect(screen.queryByText(/被邀方/)).toBeNull()
@@ -141,10 +141,8 @@ it('shows the invited friend’s configured reward beside the level-one reward',
     </I18nextProvider>
   )
 
-  expect(screen.getByText(/一级返利 2%：您直接邀请的好友充值后/)).toBeVisible()
-  expect(
-    screen.getByText(/被邀请的好友充值后，可获得实付金额 1%/)
-  ).toBeVisible()
+  expect(screen.getByText(/一级返利：您直接邀请的好友充值后/)).toBeVisible()
+  expect(screen.getByText(/好友可获得实付金额 1% 的返利额度/)).toBeVisible()
 })
 
 it('hides commission rate and time when the master switch is off', () => {
@@ -193,9 +191,9 @@ it('shows the second-level reward with its configured rate when enabled', () => 
     </I18nextProvider>
   )
 
-  expect(screen.getByText(/一级返利 2%：您直接邀请的好友充值后/)).toBeVisible()
+  expect(screen.getByText(/一级返利：您直接邀请的好友充值后/)).toBeVisible()
   expect(
-    screen.getByText(/二级返利 1%：您直接邀请的好友再邀请的新用户充值后/)
+    screen.getByText(/二级返利：您直接邀请的好友再邀请的新用户充值后/)
   ).toBeVisible()
 })
 

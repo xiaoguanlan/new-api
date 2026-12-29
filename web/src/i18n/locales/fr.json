@@ -7481,8 +7481,8 @@
     "Recharge commission (second-level inviter)": "Recharge commission (second-level inviter)",
     "Eligible invited users can earn commissions on top-ups, redemption codes and admin quota increases. Each user switch only controls commissions paid to that user.": "Les utilisateurs invités éligibles peuvent recevoir des commissions sur les recharges, les codes de redemption et les ajouts de quota par un administrateur. Le commutateur de chaque utilisateur contrôle uniquement les commissions qui lui sont versées.",
     "Share your invite code or link to invite new users to register.": "Partagez votre code ou lien d’invitation pour inviter de nouveaux utilisateurs à s’inscrire.",
-    "Level 1 reward {{rate}}%: When a friend you invited directly tops up, you receive {{rate}}% of the amount they paid as reward quota.": "Récompense de niveau 1 {{rate}}% : lorsqu’un ami que vous avez invité directement recharge son compte, vous recevez {{rate}}% du montant payé sous forme de quota.",
-    "Level 2 reward {{rate}}%: When a user invited by your friend tops up, you receive {{rate}}% of the amount they paid as reward quota.": "Récompense de niveau 2 {{rate}}% : lorsqu’un utilisateur invité par votre ami recharge son compte, vous recevez {{rate}}% du montant payé sous forme de quota.",
-    "The invited friend also receives {{rate}}% of the amount they paid as reward quota.": "L’ami invité reçoit également {{rate}}% du montant payé sous forme de quota de récompense."
+    "Level 1 reward: When a friend you invited directly tops up, you receive {{rate}}% of the amount they paid as reward quota.": "Récompense de niveau 1 : lorsqu’un ami que vous avez invité directement recharge son compte, vous recevez {{rate}}% du montant payé sous forme de quota.",
+    "The invited friend receives {{rate}}% of the amount they paid as reward quota.": "L’ami invité reçoit {{rate}}% du montant payé sous forme de quota de récompense.",
+    "Level 2 reward: When a user invited by your friend tops up, you receive {{rate}}% of the amount they paid as reward quota.": "Récompense de niveau 2 : lorsqu’un utilisateur invité par votre ami recharge son compte, vous recevez {{rate}}% du montant payé sous forme de quota."
   }
 }

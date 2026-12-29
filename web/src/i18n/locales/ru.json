@@ -7481,8 +7481,8 @@
     "Recharge commission (second-level inviter)": "Recharge commission (second-level inviter)",
     "Eligible invited users can earn commissions on top-ups, redemption codes and admin quota increases. Each user switch only controls commissions paid to that user.": "Приглашённые пользователи, соответствующие условиям, могут получать комиссии за пополнение, коды погашения и увеличение квоты администратором. Переключатель каждого пользователя управляет только комиссиями, выплачиваемыми этому пользователю.",
     "Share your invite code or link to invite new users to register.": "Поделитесь кодом или ссылкой-приглашением, чтобы пригласить новых пользователей.",
-    "Level 1 reward {{rate}}%: When a friend you invited directly tops up, you receive {{rate}}% of the amount they paid as reward quota.": "Вознаграждение 1-го уровня {{rate}}%: когда приглашённый вами пользователь пополняет счёт, вы получаете {{rate}}% от уплаченной суммы в виде квоты.",
-    "Level 2 reward {{rate}}%: When a user invited by your friend tops up, you receive {{rate}}% of the amount they paid as reward quota.": "Вознаграждение 2-го уровня {{rate}}%: когда пользователь, приглашённый вашим другом, пополняет счёт, вы получаете {{rate}}% от уплаченной суммы в виде квоты.",
-    "The invited friend also receives {{rate}}% of the amount they paid as reward quota.": "Приглашённый друг также получает {{rate}}% от уплаченной суммы в виде квоты."
+    "Level 1 reward: When a friend you invited directly tops up, you receive {{rate}}% of the amount they paid as reward quota.": "Вознаграждение 1-го уровня : когда приглашённый вами пользователь пополняет счёт, вы получаете {{rate}}% от уплаченной суммы в виде квоты.",
+    "The invited friend receives {{rate}}% of the amount they paid as reward quota.": "Приглашённый друг получает {{rate}}% от уплаченной суммы в виде квоты.",
+    "Level 2 reward: When a user invited by your friend tops up, you receive {{rate}}% of the amount they paid as reward quota.": "Вознаграждение 2-го уровня : когда пользователь, приглашённый вашим другом, пополняет счёт, вы получаете {{rate}}% от уплаченной суммы в виде квоты."
   }
 }

@@ -188,14 +188,14 @@ export function ReferralInviteCard(props: ReferralInviteCardProps) {
                   {inviterRate > 0 ? (
                     <>
                       {t(
-                        'Level 1 reward {{rate}}%: When a friend you invited directly tops up, you receive {{rate}}% of the amount they paid as reward quota.',
+                        'Level 1 reward: When a friend you invited directly tops up, you receive {{rate}}% of the amount they paid as reward quota.',
                         { rate: inviterRate }
                       )}{' '}
                     </>
                   ) : null}
                   {inviteeRate > 0
                     ? t(
-                        'The invited friend also receives {{rate}}% of the amount they paid as reward quota.',
+                        'The invited friend receives {{rate}}% of the amount they paid as reward quota.',
                         { rate: inviteeRate }
                       )
                     : null}
@@ -204,7 +204,7 @@ export function ReferralInviteCard(props: ReferralInviteCardProps) {
               {secondLevelRate > 0 ? (
                 <li>
                   {t(
-                    'Level 2 reward {{rate}}%: When a user invited by your friend tops up, you receive {{rate}}% of the amount they paid as reward quota.',
+                    'Level 2 reward: When a user invited by your friend tops up, you receive {{rate}}% of the amount they paid as reward quota.',
                     { rate: secondLevelRate }
                   )}
                 </li>

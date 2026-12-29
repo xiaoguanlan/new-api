@@ -7481,8 +7481,8 @@
     "Recharge commission (second-level inviter)": "充值返佣（二级邀请人）",
     "Eligible invited users can earn commissions on top-ups, redemption codes and admin quota increases. Each user switch only controls commissions paid to that user.": "符合条件的被邀请用户可从充值、兑换码和管理员加额中获得返佣。每位用户的开关只控制发放给该用户的返佣。",
     "Share your invite code or link to invite new users to register.": "分享您的邀请码或邀请链接，邀请新用户注册。",
-    "Level 1 reward {{rate}}%: When a friend you invited directly tops up, you receive {{rate}}% of the amount they paid as reward quota.": "一级返利 {{rate}}%：您直接邀请的好友充值后，您可获得该笔实付金额的 {{rate}}% 作为返利额度。",
-    "Level 2 reward {{rate}}%: When a user invited by your friend tops up, you receive {{rate}}% of the amount they paid as reward quota.": "二级返利 {{rate}}%：您直接邀请的好友再邀请的新用户充值后，您可获得该笔实付金额的 {{rate}}% 作为返利额度。",
-    "The invited friend also receives {{rate}}% of the amount they paid as reward quota.": "被邀请的好友充值后，可获得实付金额 {{rate}}% 的返利额度。"
+    "Level 1 reward: When a friend you invited directly tops up, you receive {{rate}}% of the amount they paid as reward quota.": "一级返利：您直接邀请的好友充值后，您可获得该笔实付金额的 {{rate}}% 作为返利额度。",
+    "The invited friend receives {{rate}}% of the amount they paid as reward quota.": "好友可获得实付金额 {{rate}}% 的返利额度。",
+    "Level 2 reward: When a user invited by your friend tops up, you receive {{rate}}% of the amount they paid as reward quota.": "二级返利：您直接邀请的好友再邀请的新用户充值后，您可获得该笔实付金额的 {{rate}}% 作为返利额度。"
   }
 }
