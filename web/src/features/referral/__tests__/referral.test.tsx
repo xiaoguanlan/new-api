@@ -23,9 +23,9 @@ import { createInstance } from 'i18next'
 import { I18nextProvider, initReactI18next } from 'react-i18next'
 import { beforeEach, expect, it, vi } from 'vitest'
 
+import { InvitedUsersCard } from '@/features/referral/components/invited-users-card'
 import { ReferralInviteCard } from '@/features/referral/components/referral-invite-card'
 import { ReferralTransferCard } from '@/features/referral/components/referral-transfer-card'
-import { InvitedUsersCard } from '@/features/referral/components/invited-users-card'
 import en from '@/i18n/locales/en.json'
 import zh from '@/i18n/locales/zh.json'
 import { api } from '@/lib/api'
@@ -113,9 +113,38 @@ it('shows commission time window and hides zero-percent rates', () => {
       `活动时间：${formatTimestampToDate(start, 'seconds')} 至 ${formatTimestampToDate(end, 'seconds')}`
     )
   ).toBeVisible()
-  expect(screen.getByText('被邀请用户充值后，您可获得实付金额 3% 的返利额度。')).toBeVisible()
+  expect(
+    screen.getByText(
+      /一级返利 3%：您直接邀请的好友充值后，您可获得该笔实付金额的 3%/
+    )
+  ).toBeVisible()
   expect(screen.queryByText(/被邀方/)).toBeNull()
   expect(screen.queryByText(/0%/)).toBeNull()
+})
+
+it('shows the invited friend’s configured reward beside the level-one reward', () => {
+  render(
+    <I18nextProvider i18n={i18n}>
+      <ReferralInviteCard
+        affiliateCode='Fp9D'
+        affiliateLink='http://localhost/sign-up?aff=Fp9D'
+        commission={{
+          enabled: true,
+          inviter_rate: 2,
+          invitee_rate: 1,
+          start_time: 0,
+          end_time: 0,
+          eligible: true,
+          user_switch_off: false,
+        }}
+      />
+    </I18nextProvider>
+  )
+
+  expect(screen.getByText(/一级返利 2%：您直接邀请的好友充值后/)).toBeVisible()
+  expect(
+    screen.getByText(/被邀请的好友充值后，可获得实付金额 1%/)
+  ).toBeVisible()
 })
 
 it('hides commission rate and time when the master switch is off', () => {
@@ -141,6 +170,33 @@ it('hides commission rate and time when the master switch is off', () => {
   expect(screen.queryByText(/实付金额/)).toBeNull()
   expect(screen.queryByText(/注册奖励/)).toBeNull()
   expect(screen.getByText('返利额度可随时转入账户余额。')).toBeVisible()
+})
+
+it('shows the second-level reward with its configured rate when enabled', () => {
+  render(
+    <I18nextProvider i18n={i18n}>
+      <ReferralInviteCard
+        affiliateCode='Fp9D'
+        affiliateLink='http://localhost/sign-up?aff=Fp9D'
+        commission={{
+          enabled: true,
+          inviter_rate: 2,
+          invitee_rate: 0,
+          second_level_enabled: true,
+          second_level_rate: 1,
+          start_time: 0,
+          end_time: 0,
+          eligible: true,
+          user_switch_off: false,
+        }}
+      />
+    </I18nextProvider>
+  )
+
+  expect(screen.getByText(/一级返利 2%：您直接邀请的好友充值后/)).toBeVisible()
+  expect(
+    screen.getByText(/二级返利 1%：您直接邀请的好友再邀请的新用户充值后/)
+  ).toBeVisible()
 })
 
 it('shows registration rewards only when configured above zero', () => {
@@ -209,7 +265,11 @@ it('renders invited users or the empty state from the invited endpoint', async (
     },
   })
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
       <I18nextProvider i18n={i18n}>
         <InvitedUsersCard />
       </I18nextProvider>

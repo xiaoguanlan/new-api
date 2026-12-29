@@ -24,12 +24,11 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { TitledCard } from '@/components/ui/titled-card'
-import { formatQuota, formatTimestampToDate } from '@/lib/format'
-
 import type {
   InviteRegistrationRewardInfo,
   RechargeCommissionInfo,
 } from '@/features/wallet/types'
+import { formatQuota, formatTimestampToDate } from '@/lib/format'
 
 interface ReferralInviteCardProps {
   affiliateCode: string
@@ -45,10 +44,14 @@ export function ReferralInviteCard(props: ReferralInviteCardProps) {
   const commissionActive = commission?.enabled === true
   const inviterRate = commissionActive ? (commission?.inviter_rate ?? 0) : 0
   const inviteeRate = commissionActive ? (commission?.invitee_rate ?? 0) : 0
-  const secondLevelRate = commissionActive && commission?.second_level_enabled ? (commission?.second_level_rate ?? 0) : 0
+  const secondLevelRate =
+    commissionActive && commission?.second_level_enabled
+      ? (commission?.second_level_rate ?? 0)
+      : 0
   const inviterRegistrationQuota = props.registrationRewards?.inviter_quota ?? 0
   const inviteeRegistrationQuota = props.registrationRewards?.invitee_quota ?? 0
-  const secondLevelRegistrationQuota = props.registrationRewards?.second_level_inviter_quota ?? 0
+  const secondLevelRegistrationQuota =
+    props.registrationRewards?.second_level_inviter_quota ?? 0
   const windowStart = commission?.start_time
     ? formatTimestampToDate(commission.start_time, 'seconds')
     : ''
@@ -153,7 +156,7 @@ export function ReferralInviteCard(props: ReferralInviteCardProps) {
             <ol className='text-destructive/90 list-decimal space-y-1 pl-4'>
               <li>
                 {t(
-                  'Invite new users to register through your invite code or link.'
+                  'Share your invite code or link to invite new users to register.'
                 )}
               </li>
               {inviterRegistrationQuota > 0 ? (
@@ -172,24 +175,40 @@ export function ReferralInviteCard(props: ReferralInviteCardProps) {
                   )}
                 </li>
               ) : null}
-              {secondLevelRegistrationQuota > 0 ? <li>{t('Your inviter may receive {{quota}} when a user you invite registers.', { quota: formatQuota(secondLevelRegistrationQuota) })}</li> : null}
-              {inviterRate > 0 ? (
+              {secondLevelRegistrationQuota > 0 ? (
                 <li>
                   {t(
-                    'After an invited user tops up, you can receive {{rate}}% of the paid amount as reward quota.',
-                    { rate: inviterRate }
+                    'Your inviter may receive {{quota}} when a user you invite registers.',
+                    { quota: formatQuota(secondLevelRegistrationQuota) }
                   )}
                 </li>
               ) : null}
-              {inviteeRate > 0 ? (
+              {inviterRate > 0 || inviteeRate > 0 ? (
+                <li>
+                  {inviterRate > 0 ? (
+                    <>
+                      {t(
+                        'Level 1 reward {{rate}}%: When a friend you invited directly tops up, you receive {{rate}}% of the amount they paid as reward quota.',
+                        { rate: inviterRate }
+                      )}{' '}
+                    </>
+                  ) : null}
+                  {inviteeRate > 0
+                    ? t(
+                        'The invited friend also receives {{rate}}% of the amount they paid as reward quota.',
+                        { rate: inviteeRate }
+                      )
+                    : null}
+                </li>
+              ) : null}
+              {secondLevelRate > 0 ? (
                 <li>
                   {t(
-                    'After topping up, an invited user can receive {{rate}}% of the paid amount as reward quota.',
-                    { rate: inviteeRate }
+                    'Level 2 reward {{rate}}%: When a user invited by your friend tops up, you receive {{rate}}% of the amount they paid as reward quota.',
+                    { rate: secondLevelRate }
                   )}
                 </li>
               ) : null}
-              {secondLevelRate > 0 ? <li>{t('Your inviter may receive {{rate}}% of the original credited amount when your invitee tops up, redeems quota, or receives an admin quota increase.', { rate: secondLevelRate })}</li> : null}
               <li>
                 {t(
                   'Reward quota can be transferred to your account balance at any time.'

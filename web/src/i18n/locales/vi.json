@@ -2854,7 +2854,7 @@
     "footer.columns.related.links.oneApi": "One API",
     "footer.columns.related.title": "Các Dự Án Liên Quan",
     "footer.defaultCopyright": "Bản quyền được bảo lưu.",
-    "footer.new\u0061pi.projectAttributionSuffix": "Bản quyền được bảo lưu. Được thiết kế và phát triển bởi các cộng tác viên dự án.",
+    "footer.newapi.projectAttributionSuffix": "Bản quyền được bảo lưu. Được thiết kế và phát triển bởi các cộng tác viên dự án.",
     "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.": "Với kênh tùy chỉnh nâng cao, thiết lập này chỉ áp dụng cho các route /v1/responses không chuyển đổi giao thức.",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "Đối với các kênh được thêm sau ngày 10 tháng 5 năm 2025, không cần loại bỏ \".\" khỏi tên mô hình trong quá trình triển khai",
     "For private deployments, format: https://fastgpt.run/api/openapi": "Đối với các triển khai riêng tư, định dạng: https://fastgpt.run/api/openapi",
@@ -7479,6 +7479,10 @@
     "Enable second-level registration reward": "Enable second-level registration reward",
     "Invite registration reward (second-level inviter)": "Invite registration reward (second-level inviter)",
     "Recharge commission (second-level inviter)": "Recharge commission (second-level inviter)",
-    "Eligible invited users can earn commissions on top-ups, redemption codes and admin quota increases. Each user switch only controls commissions paid to that user.": "Người dùng được mời đủ điều kiện có thể nhận hoa hồng từ nạp tiền, mã đổi thưởng và khoản quota do quản trị viên cộng. Công tắc của mỗi người dùng chỉ kiểm soát hoa hồng trả cho chính người đó."
+    "Eligible invited users can earn commissions on top-ups, redemption codes and admin quota increases. Each user switch only controls commissions paid to that user.": "Người dùng được mời đủ điều kiện có thể nhận hoa hồng từ nạp tiền, mã đổi thưởng và khoản quota do quản trị viên cộng. Công tắc của mỗi người dùng chỉ kiểm soát hoa hồng trả cho chính người đó.",
+    "Share your invite code or link to invite new users to register.": "Chia sẻ mã hoặc liên kết mời để mời người dùng mới đăng ký.",
+    "Level 1 reward {{rate}}%: When a friend you invited directly tops up, you receive {{rate}}% of the amount they paid as reward quota.": "Thưởng cấp 1 {{rate}}%: Khi bạn bè do bạn mời trực tiếp nạp tiền, bạn nhận {{rate}}% số tiền họ đã thanh toán dưới dạng quota thưởng.",
+    "Level 2 reward {{rate}}%: When a user invited by your friend tops up, you receive {{rate}}% of the amount they paid as reward quota.": "Thưởng cấp 2 {{rate}}%: Khi người dùng do bạn bè của bạn mời nạp tiền, bạn nhận {{rate}}% số tiền họ đã thanh toán dưới dạng quota thưởng.",
+    "The invited friend also receives {{rate}}% of the amount they paid as reward quota.": "Người bạn được mời cũng nhận {{rate}}% số tiền đã thanh toán dưới dạng quota thưởng."
   }
 }

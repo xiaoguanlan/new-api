@@ -2854,7 +2854,7 @@
     "footer.columns.related.links.oneApi": "One API",
     "footer.columns.related.title": "Projets liés",
     "footer.defaultCopyright": "Tous droits réservés.",
-    "footer.new\u0061pi.projectAttributionSuffix": "Tous droits réservés. Conçu et développé par les contributeurs du projet.",
+    "footer.newapi.projectAttributionSuffix": "Tous droits réservés. Conçu et développé par les contributeurs du projet.",
     "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.": "Pour les canaux personnalisés avancés, ceci ne s’applique qu’aux routes /v1/responses sans conversion de protocole.",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "Pour les canaux ajoutés après le 10 mai 2025, pas besoin de supprimer \".\" des noms de modèles lors du déploiement",
     "For private deployments, format: https://fastgpt.run/api/openapi": "Pour les déploiements privés, format : https://fastgpt.run/api/openapi",
@@ -7479,6 +7479,10 @@
     "Enable second-level registration reward": "Enable second-level registration reward",
     "Invite registration reward (second-level inviter)": "Invite registration reward (second-level inviter)",
     "Recharge commission (second-level inviter)": "Recharge commission (second-level inviter)",
-    "Eligible invited users can earn commissions on top-ups, redemption codes and admin quota increases. Each user switch only controls commissions paid to that user.": "Les utilisateurs invités éligibles peuvent recevoir des commissions sur les recharges, les codes de redemption et les ajouts de quota par un administrateur. Le commutateur de chaque utilisateur contrôle uniquement les commissions qui lui sont versées."
+    "Eligible invited users can earn commissions on top-ups, redemption codes and admin quota increases. Each user switch only controls commissions paid to that user.": "Les utilisateurs invités éligibles peuvent recevoir des commissions sur les recharges, les codes de redemption et les ajouts de quota par un administrateur. Le commutateur de chaque utilisateur contrôle uniquement les commissions qui lui sont versées.",
+    "Share your invite code or link to invite new users to register.": "Partagez votre code ou lien d’invitation pour inviter de nouveaux utilisateurs à s’inscrire.",
+    "Level 1 reward {{rate}}%: When a friend you invited directly tops up, you receive {{rate}}% of the amount they paid as reward quota.": "Récompense de niveau 1 {{rate}}% : lorsqu’un ami que vous avez invité directement recharge son compte, vous recevez {{rate}}% du montant payé sous forme de quota.",
+    "Level 2 reward {{rate}}%: When a user invited by your friend tops up, you receive {{rate}}% of the amount they paid as reward quota.": "Récompense de niveau 2 {{rate}}% : lorsqu’un utilisateur invité par votre ami recharge son compte, vous recevez {{rate}}% du montant payé sous forme de quota.",
+    "The invited friend also receives {{rate}}% of the amount they paid as reward quota.": "L’ami invité reçoit également {{rate}}% du montant payé sous forme de quota de récompense."
   }
 }

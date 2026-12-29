@@ -2854,7 +2854,7 @@
     "footer.columns.related.links.oneApi": "1つのAPI",
     "footer.columns.related.title": "関連プロジェクト",
     "footer.defaultCopyright": "すべての権利を留保します。",
-    "footer.new\u0061pi.projectAttributionSuffix": "すべての権利を留保します。プロジェクトコントリビューターにより設計・開発されています。",
+    "footer.newapi.projectAttributionSuffix": "すべての権利を留保します。プロジェクトコントリビューターにより設計・開発されています。",
     "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.": "高度なカスタムチャネルでは、プロトコル変換を行わない /v1/responses ルートにのみ適用されます。",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "2025 年 5 月 10 日以降に追加されたチャネルの場合、デプロイ時にモデル名から「.」を削除する必要はありません",
     "For private deployments, format: https://fastgpt.run/api/openapi": "プライベートデプロイメントの場合、形式: https://fastgpt.run/api/openapi",
@@ -7479,6 +7479,10 @@
     "Enable second-level registration reward": "Enable second-level registration reward",
     "Invite registration reward (second-level inviter)": "Invite registration reward (second-level inviter)",
     "Recharge commission (second-level inviter)": "Recharge commission (second-level inviter)",
-    "Eligible invited users can earn commissions on top-ups, redemption codes and admin quota increases. Each user switch only controls commissions paid to that user.": "対象となる招待ユーザーは、チャージ、引換コード、管理者によるクォータ追加で報酬を受け取れます。各ユーザーのスイッチは、そのユーザーに支払われる報酬のみを制御します。"
+    "Eligible invited users can earn commissions on top-ups, redemption codes and admin quota increases. Each user switch only controls commissions paid to that user.": "対象となる招待ユーザーは、チャージ、引換コード、管理者によるクォータ追加で報酬を受け取れます。各ユーザーのスイッチは、そのユーザーに支払われる報酬のみを制御します。",
+    "Share your invite code or link to invite new users to register.": "招待コードまたは招待リンクを共有して、新しいユーザーを招待してください。",
+    "Level 1 reward {{rate}}%: When a friend you invited directly tops up, you receive {{rate}}% of the amount they paid as reward quota.": "1段階目の還元 {{rate}}%：あなたが直接招待した友人がチャージすると、支払額の{{rate}}%が還元クォータとして付与されます。",
+    "Level 2 reward {{rate}}%: When a user invited by your friend tops up, you receive {{rate}}% of the amount they paid as reward quota.": "2段階目の還元 {{rate}}%：あなたの友人が招待したユーザーがチャージすると、支払額の{{rate}}%が還元クォータとして付与されます。",
+    "The invited friend also receives {{rate}}% of the amount they paid as reward quota.": "招待された友人も、支払額の{{rate}}%を還元クォータとして受け取れます。"
   }
 }

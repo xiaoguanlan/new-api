@@ -2854,7 +2854,7 @@
     "footer.columns.related.links.oneApi": "One API",
     "footer.columns.related.title": "相关项目",
     "footer.defaultCopyright": "版权所有。",
-    "footer.new\u0061pi.projectAttributionSuffix": "版权所有，由项目贡献者设计与开发。",
+    "footer.newapi.projectAttributionSuffix": "版权所有，由项目贡献者设计与开发。",
     "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.": "高级自定义渠道仅对 /v1/responses 且不做协议转换的路由生效。",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "对于 2025 年 5 月 10 日之后添加的渠道，在部署时无需从模型名称中移除 \".\"",
     "For private deployments, format: https://fastgpt.run/api/openapi": "对于私有部署，格式为：https://fastgpt.run/api/openapi",
@@ -7479,6 +7479,10 @@
     "Enable second-level registration reward": "启用二级邀请注册奖励",
     "Invite registration reward (second-level inviter)": "邀请注册奖励（二级邀请人）",
     "Recharge commission (second-level inviter)": "充值返佣（二级邀请人）",
-    "Eligible invited users can earn commissions on top-ups, redemption codes and admin quota increases. Each user switch only controls commissions paid to that user.": "符合条件的被邀请用户可从充值、兑换码和管理员加额中获得返佣。每位用户的开关只控制发放给该用户的返佣。"
+    "Eligible invited users can earn commissions on top-ups, redemption codes and admin quota increases. Each user switch only controls commissions paid to that user.": "符合条件的被邀请用户可从充值、兑换码和管理员加额中获得返佣。每位用户的开关只控制发放给该用户的返佣。",
+    "Share your invite code or link to invite new users to register.": "分享您的邀请码或邀请链接，邀请新用户注册。",
+    "Level 1 reward {{rate}}%: When a friend you invited directly tops up, you receive {{rate}}% of the amount they paid as reward quota.": "一级返利 {{rate}}%：您直接邀请的好友充值后，您可获得该笔实付金额的 {{rate}}% 作为返利额度。",
+    "Level 2 reward {{rate}}%: When a user invited by your friend tops up, you receive {{rate}}% of the amount they paid as reward quota.": "二级返利 {{rate}}%：您直接邀请的好友再邀请的新用户充值后，您可获得该笔实付金额的 {{rate}}% 作为返利额度。",
+    "The invited friend also receives {{rate}}% of the amount they paid as reward quota.": "被邀请的好友充值后，可获得实付金额 {{rate}}% 的返利额度。"
   }
 }
