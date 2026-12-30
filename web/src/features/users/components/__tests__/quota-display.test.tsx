@@ -230,16 +230,14 @@ it('shows transferable and frozen affiliate quota in the user list', () => {
   )
 })
 
-it('rejects negative and excessive deductions and sends only the requested transferable amount', async () => {
+function renderAffiliateQuotaDialog(available: number) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
   clients.push(client)
-  const get = vi
-    .spyOn(api, 'get')
-    .mockResolvedValue({
-      data: { success: true, data: { items: [], total: 0 } },
-    })
+  const get = vi.spyOn(api, 'get').mockResolvedValue({
+    data: { success: true, data: { items: [], total: 0 } },
+  })
   const post = vi
     .spyOn(api, 'post')
     .mockResolvedValue({ data: { success: true } })
@@ -254,7 +252,7 @@ it('rejects negative and excessive deductions and sends only the requested trans
     used_quota: 0,
     request_count: 0,
     group: 'default',
-    aff_quota: 1500000,
+    aff_quota: available,
     aff_frozen_quota: 500000,
     aff_history_quota: 5000000,
   }
@@ -270,6 +268,36 @@ it('rejects negative and excessive deductions and sends only the requested trans
       </I18nextProvider>
     </QueryClientProvider>
   )
+  return { get, post, onSuccess }
+}
+
+it('credits rewards to a zero balance and rejects invalid amounts', async () => {
+  const { get, post, onSuccess } = renderAffiliateQuotaDialog(0)
+  await userEvent.click(
+    await screen.findByRole('button', { name: 'Add rewards' })
+  )
+  const confirm = screen.getByRole('button', { name: 'Confirm' })
+  const input = screen.getByRole('spinbutton')
+  for (const invalid of ['0', '-1', '18014398500']) {
+    await userEvent.type(input, invalid)
+    expect(confirm).toBeDisabled()
+    await userEvent.clear(input)
+  }
+  await userEvent.type(input, '4.5')
+  await userEvent.type(screen.getByRole('textbox', { name: 'Reason' }), 'bonus')
+  await userEvent.click(confirm)
+  await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1))
+  expect(post).toHaveBeenCalledWith('/api/user/22/aff-quota/operate', {
+    action: 'add',
+    quota: 2250000,
+    reason: 'bonus',
+  })
+  get.mockRestore()
+  post.mockRestore()
+})
+
+it('rejects negative and excessive deductions and sends only the requested transferable amount', async () => {
+  const { get, post, onSuccess } = renderAffiliateQuotaDialog(1500000)
   const confirm = await screen.findByRole('button', { name: 'Confirm' })
   const input = screen.getByRole('spinbutton')
   await userEvent.click(screen.getByRole('button', { name: 'Deduct' }))

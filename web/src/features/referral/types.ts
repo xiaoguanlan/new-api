@@ -53,7 +53,7 @@ export interface AffiliateRewardRecord {
   base_quota: number
   rate: number
   quota: number
-  action?: 'reward' | 'transfer' | 'freeze' | 'unfreeze' | 'deduct'
+  action?: 'reward' | 'transfer' | 'freeze' | 'unfreeze' | 'add' | 'deduct'
   operator_user_id?: number
   reason?: string
   available_before?: number

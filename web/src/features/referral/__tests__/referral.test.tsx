@@ -23,6 +23,7 @@ import { createInstance } from 'i18next'
 import { I18nextProvider, initReactI18next } from 'react-i18next'
 import { beforeEach, expect, it, vi } from 'vitest'
 
+import { RewardsDetailDialog } from '@/features/referral/components/dialogs/rewards-detail-dialog'
 import { InvitedUsersCard } from '@/features/referral/components/invited-users-card'
 import { ReferralInviteCard } from '@/features/referral/components/referral-invite-card'
 import { ReferralTransferCard } from '@/features/referral/components/referral-transfer-card'
@@ -68,6 +69,39 @@ it('shows the reward amounts and opens transfer and detail actions', async () =>
   expect(onTransfer).toHaveBeenCalledTimes(1)
   await userEvent.click(screen.getByRole('button', { name: '返佣明细' }))
   expect(onViewDetails).toHaveBeenCalledTimes(1)
+})
+
+it('shows manual reward credits with the reason and a positive amount', async () => {
+  const get = vi.spyOn(api, 'get').mockResolvedValueOnce({
+    data: {
+      success: true,
+      data: {
+        total: 1,
+        items: [
+          {
+            id: 1,
+            type: 'quota_operation',
+            action: 'add',
+            role: 'owner',
+            quota: 2250000,
+            reason: '活动补发',
+            created_at: 1797609002,
+          },
+        ],
+      },
+    },
+  })
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <I18nextProvider i18n={i18n}>
+        <RewardsDetailDialog open onOpenChange={vi.fn()} />
+      </I18nextProvider>
+    </QueryClientProvider>
+  )
+  expect(await screen.findByText('管理员增加返利')).toBeVisible()
+  expect(screen.getByText('+$4.5')).toBeVisible()
+  expect(screen.getByText(/活动补发/)).toBeVisible()
+  get.mockRestore()
 })
 
 it('shows the empty transfer state when no reward is available', () => {

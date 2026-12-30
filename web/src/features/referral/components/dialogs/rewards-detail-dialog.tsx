@@ -38,6 +38,7 @@ function rewardTypeLabel(
   record: AffiliateRewardRecord,
   t: (key: string) => string
 ) {
+  if (record.action === 'add') return t('Rewards added by admin')
   if (record.action === 'freeze') return t('Freeze')
   if (record.action === 'unfreeze') return t('Unfreeze')
   if (record.action === 'deduct') return t('Deduct')

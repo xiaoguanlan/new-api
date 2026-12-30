@@ -14,6 +14,7 @@ import (
 const (
 	AffiliateRewardActionReward   = "reward"
 	AffiliateRewardActionTransfer = "transfer"
+	AffiliateRewardActionAdd      = "add"
 	AffiliateRewardActionFreeze   = "freeze"
 	AffiliateRewardActionUnfreeze = "unfreeze"
 	AffiliateRewardActionDeduct   = "deduct"
@@ -151,7 +152,9 @@ func OperateAffiliateQuota(userId, operatorUserId, operatorRole int, action stri
 	if userId <= 0 || quota <= 0 || quota > common.MaxWalletQuota {
 		return nil, common.NewMessage("Invalid affiliate quota operation")
 	}
-	if action != AffiliateRewardActionFreeze && action != AffiliateRewardActionUnfreeze && action != AffiliateRewardActionDeduct {
+	switch action {
+	case AffiliateRewardActionAdd, AffiliateRewardActionFreeze, AffiliateRewardActionUnfreeze, AffiliateRewardActionDeduct:
+	default:
 		return nil, common.NewMessage("Invalid affiliate quota operation")
 	}
 	var updated User
@@ -164,7 +167,15 @@ func OperateAffiliateQuota(userId, operatorUserId, operatorRole int, action stri
 			return ErrUserQuotaPermission
 		}
 		availableBefore, frozenBefore := user.AffQuota, user.AffFrozenQuota
+		updates := make(map[string]any, 3)
 		switch action {
+		case AffiliateRewardActionAdd:
+			if user.AffQuota > common.MaxWalletQuota-quota || user.AffHistoryQuota > common.MaxWalletQuota-quota {
+				return ErrWalletQuotaLimitExceeded
+			}
+			user.AffQuota += quota
+			user.AffHistoryQuota += quota
+			updates["aff_history"] = user.AffHistoryQuota
 		case AffiliateRewardActionFreeze:
 			if user.AffQuota < quota {
 				return common.NewMessage("Transferable affiliate quota is insufficient")
@@ -186,10 +197,9 @@ func OperateAffiliateQuota(userId, operatorUserId, operatorRole int, action stri
 		if user.AffQuota < 0 || user.AffFrozenQuota < 0 || user.AffQuota > common.MaxWalletQuota || user.AffFrozenQuota > common.MaxWalletQuota {
 			return ErrWalletQuotaLimitExceeded
 		}
-		if err := tx.Model(&User{}).Where("id = ?", user.Id).Updates(map[string]any{
-			"aff_quota":        user.AffQuota,
-			"aff_frozen_quota": user.AffFrozenQuota,
-		}).Error; err != nil {
+		updates["aff_quota"] = user.AffQuota
+		updates["aff_frozen_quota"] = user.AffFrozenQuota
+		if err := tx.Model(&User{}).Where("id = ?", user.Id).Updates(updates).Error; err != nil {
 			return err
 		}
 		if err := recordAffiliateQuotaOperationTx(tx, user.Id, operatorUserId, action, quota, reason, availableBefore, user.AffQuota, frozenBefore, user.AffFrozenQuota); err != nil {

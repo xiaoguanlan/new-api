@@ -56,12 +56,18 @@ export function AffiliateQuotaDialog(props: AffiliateQuotaDialogProps) {
   const quota = parseQuotaFromDollars(Number(amount))
   const currentAvailable = props.user.aff_quota ?? 0
   const currentFrozen = props.user.aff_frozen_quota ?? 0
+  const totalRewards = props.user.aff_history_quota ?? 0
   const inviterName =
     props.user.inviter_display_name || props.user.inviter_username
   const { meta: currencyMeta } = getCurrencyDisplay()
   const currencyLabel = getCurrencyLabel()
   const tokensOnly = currencyMeta.kind === 'tokens'
-  const limit = action === 'unfreeze' ? currentFrozen : currentAvailable
+  const limit = {
+    freeze: currentAvailable,
+    unfreeze: currentFrozen,
+    add: Number.MAX_SAFE_INTEGER - Math.max(currentAvailable, totalRewards),
+    deduct: currentAvailable,
+  }[action]
   const valid =
     Number.isSafeInteger(quota) &&
     quota > 0 &&
@@ -73,6 +79,7 @@ export function AffiliateQuotaDialog(props: AffiliateQuotaDialogProps) {
   ) => {
     if (value === 'freeze') return t('Freeze')
     if (value === 'unfreeze') return t('Unfreeze')
+    if (value === 'add') return t('Add rewards')
     if (value === 'deduct') return t('Deduct')
     if (value === 'transfer') return t('Transfer')
     return t('Reward')
@@ -130,7 +137,7 @@ export function AffiliateQuotaDialog(props: AffiliateQuotaDialogProps) {
           {t('Frozen rewards')}: {formatQuota(currentFrozen)}
         </div>
         <div>
-          {t('Total rewards')}: {formatQuota(props.user.aff_history_quota ?? 0)}
+          {t('Total rewards')}: {formatQuota(totalRewards)}
         </div>
         <div>
           {t('Inviter')}: {inviterName || props.user.inviter_id || '—'}
@@ -138,8 +145,8 @@ export function AffiliateQuotaDialog(props: AffiliateQuotaDialogProps) {
       </div>
       <div className='space-y-2'>
         <Label>{t('Operation')}</Label>
-        <div className='flex gap-2'>
-          {(['freeze', 'unfreeze', 'deduct'] as const).map((value) => (
+        <div className='flex flex-wrap gap-2'>
+          {(['freeze', 'unfreeze', 'add', 'deduct'] as const).map((value) => (
             <Button
               key={value}
               type='button'

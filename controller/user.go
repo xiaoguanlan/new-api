@@ -513,15 +513,20 @@ func OperateAdminAffiliateQuota(c *gin.Context) {
 		return
 	}
 	model.RecordOperationAuditLog(c.GetInt("id"), c.GetInt("role"), "Affiliate quota operation", c.ClientIP(), "user.affiliate_quota_"+req.Action, map[string]any{
-		"target_user_id":   userId,
-		"action":           req.Action,
-		"quota":            req.Quota,
-		"reason":           req.Reason,
-		"aff_quota":        updated.AffQuota,
-		"aff_frozen_quota": updated.AffFrozenQuota,
+		"target_user_id":    userId,
+		"action":            req.Action,
+		"quota":             req.Quota,
+		"reason":            req.Reason,
+		"aff_quota":         updated.AffQuota,
+		"aff_frozen_quota":  updated.AffFrozenQuota,
+		"aff_history_quota": updated.AffHistoryQuota,
 	}, auditOperatorInfo(c), &model.AuditRequestInfo{Method: c.Request.Method, Route: c.FullPath(), Status: http.StatusOK, Success: true}, c)
 	markAuditLogged(c)
-	common.ApiSuccess(c, gin.H{"aff_quota": updated.AffQuota, "aff_frozen_quota": updated.AffFrozenQuota})
+	common.ApiSuccess(c, gin.H{
+		"aff_quota":         updated.AffQuota,
+		"aff_frozen_quota":  updated.AffFrozenQuota,
+		"aff_history_quota": updated.AffHistoryQuota,
+	})
 }
 
 func GetAdminAffRecords(c *gin.Context) {

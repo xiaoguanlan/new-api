@@ -177,7 +177,13 @@ export async function adjustUserQuota(
 export async function operateAffiliateQuota(
   userId: number,
   payload: AffiliateQuotaOperationPayload
-): Promise<ApiResponse<{ aff_quota: number; aff_frozen_quota: number }>> {
+): Promise<
+  ApiResponse<{
+    aff_quota: number
+    aff_frozen_quota: number
+    aff_history_quota: number
+  }>
+> {
   const res = await api.post(`/api/user/${userId}/aff-quota/operate`, payload)
   return res.data
 }

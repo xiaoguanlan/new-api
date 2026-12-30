@@ -151,7 +151,7 @@ export interface ManageUserQuotaPayload {
   value: number
 }
 
-export type AffiliateQuotaOperation = 'freeze' | 'unfreeze' | 'deduct'
+export type AffiliateQuotaOperation = 'freeze' | 'unfreeze' | 'add' | 'deduct'
 
 export interface AffiliateQuotaOperationPayload {
   action: AffiliateQuotaOperation

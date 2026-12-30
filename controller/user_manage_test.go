@@ -20,6 +20,7 @@ import (
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/service/authz"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/alicebob/miniredis/v2"
 	"github.com/go-redis/redis/v8"
 
@@ -511,6 +512,9 @@ func TestAffiliateQuotaDashboard(t *testing.T) {
 	assert.Contains(t, request(admin.AccessToken, "9999/aff/records", "").Body.String(), `"success":false`)
 	assert.Contains(t, request(admin.AccessToken, "9999/aff-quota/operate", body).Body.String(), `"success":false`)
 	for _, invalid := range []string{
+		`{"action":"add","quota":0}`,
+		`{"action":"add","quota":-1}`,
+		fmt.Sprintf(`{"action":"add","quota":%d}`, common.MaxWalletQuota+1),
 		`{"action":"freeze","quota":-100}`,
 		`{"action":"freeze","quota":0}`,
 		`{"action":"unfreeze","quota":1}`,
@@ -545,7 +549,70 @@ func TestAffiliateQuotaDashboard(t *testing.T) {
 		assert.Contains(t, page, longReason)
 		assert.NotContains(t, page, `"action":"deduct"`)
 	}
+	settings := *operation_setting.GetQuotaSetting()
+	t.Cleanup(func() {
+		operation_setting.WithQuotaSettingLock(func(s *operation_setting.QuotaSetting) { *s = settings })
+	})
+	operation_setting.WithQuotaSettingLock(func(s *operation_setting.QuotaSetting) {
+		s.RechargeCommissionEnabled = true
+		s.RechargeCommissionInviterRate = 10
+		s.RechargeCommissionInviteeRate = 5
+	})
+	require.NoError(t, db.Model(&target).Update("aff_commission_enrolled_at", common.GetTimestamp()).Error)
+	add := `{"action":"add","quota":1500,"reason":"manual credit"}`
+	assert.Equal(t, http.StatusForbidden, request(member.AccessToken, path, add).Code)
+	w = request(admin.AccessToken, path, add)
+	require.Contains(t, w.Body.String(), `"success":true`)
+	require.NoError(t, model.LOG_DB.Where("request_id = ?", w.Header().Get(common.RequestIdKey)).Find(&audits).Error)
+	require.Len(t, audits, 1)
+	assert.Equal(t, "user.affiliate_quota_add", audits[0].Action)
+	assert.Equal(t, operator.Id, audits[0].UserId)
+	var updated model.User
+	require.NoError(t, db.First(&updated, target.Id).Error)
+	assert.Equal(t, 2000, updated.AffQuota)
+	assert.Equal(t, 300, updated.AffFrozenQuota)
+	assert.Equal(t, 2700, updated.AffHistoryQuota)
+	assert.Equal(t, target.Quota, updated.Quota)
+	for _, actor := range []struct{ token, path string }{{admin.AccessToken, id + "/aff/records"}, {member.AccessToken, "aff/records"}} {
+		var page struct {
+			Data struct {
+				Items []model.AffiliateRewardRecord `json:"items"`
+				Total int                           `json:"total"`
+			} `json:"data"`
+		}
+		require.NoError(t, common.Unmarshal(request(actor.token, actor.path+"?p=1&page_size=1", "").Body.Bytes(), &page))
+		require.Len(t, page.Data.Items, 1)
+		assert.Equal(t, 4, page.Data.Total)
+		record := page.Data.Items[0]
+		assert.Equal(t, "add", record.Action)
+		assert.Equal(t, operator.Id, record.OperatorUserId)
+		assert.Equal(t, "manual credit", record.Reason)
+		assert.EqualValues(t, 1500, record.Quota)
+		assert.Equal(t, 500, record.AvailableBefore)
+		assert.Equal(t, 2000, record.AvailableAfter)
+		assert.Equal(t, 300, record.FrozenBefore)
+		assert.Equal(t, 300, record.FrozenAfter)
+	}
 	assert.Contains(t, request(admin.AccessToken, "aff/records", "").Body.String(), `"total":0`)
+}
+
+func TestAffiliateQuotaAddLimit(t *testing.T) {
+	db := setupManageUserTestDB(t)
+	require.NoError(t, db.AutoMigrate(&model.AffiliateRewardRecord{}))
+	user := model.User{Username: "affiliate-limit", AffCode: "affiliate-limit", AffHistoryQuota: common.MaxWalletQuota - 10}
+	require.NoError(t, db.Create(&user).Error)
+	updated, err := model.OperateAffiliateQuota(user.Id, 9999, common.RoleAdminUser, "add", 10, "")
+	require.NoError(t, err)
+	assert.Equal(t, 10, updated.AffQuota)
+	assert.Equal(t, common.MaxWalletQuota, updated.AffHistoryQuota)
+	_, err = model.OperateAffiliateQuota(user.Id, 9999, common.RoleAdminUser, "add", 1, "")
+	require.ErrorIs(t, err, model.ErrWalletQuotaLimitExceeded)
+	require.NoError(t, db.First(&user, user.Id).Error)
+	assert.Equal(t, 10, user.AffQuota)
+	assert.Equal(t, common.MaxWalletQuota, user.AffHistoryQuota)
+	_, total, err := model.GetUserAffiliateRewardRecords(user.Id, 0, 10)
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, total)
 }
 
 func TestAffiliateQuotaConcurrentOperationsAndRollback(t *testing.T) {
@@ -605,6 +672,7 @@ func TestAffiliateQuotaConcurrentOperationsAndRollback(t *testing.T) {
 	// The fixture owns this database. Make the ledger unavailable after a
 	// successful operation and verify that neither balance update can commit.
 	require.NoError(t, db.Migrator().RenameTable("affiliate_reward_records", "offline_affiliate_records"))
+	require.Error(t, change("add", 100))
 	require.Error(t, change("freeze", 100))
 	require.Error(t, change("transfer", 100))
 	var got model.User
