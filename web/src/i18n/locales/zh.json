@@ -7483,6 +7483,23 @@
     "Share your invite code or link to invite new users to register.": "分享您的邀请码或邀请链接，邀请新用户注册。",
     "Level 1 reward: When a friend you invited directly tops up, you receive {{rate}}% of the amount they paid as reward quota.": "一级返利：您直接邀请的好友充值后，您可获得该笔实付金额的 {{rate}}% 作为返利额度。",
     "The invited friend receives {{rate}}% of the amount they paid as reward quota.": "好友可获得实付金额 {{rate}}% 的返利额度。",
-    "Level 2 reward: When a user invited by your friend tops up, you receive {{rate}}% of the amount they paid as reward quota.": "二级返利：您直接邀请的好友再邀请的新用户充值后，您可获得该笔实付金额的 {{rate}}% 作为返利额度。"
+    "Level 2 reward: When a user invited by your friend tops up, you receive {{rate}}% of the amount they paid as reward quota.": "二级返利：您直接邀请的好友再邀请的新用户充值后，您可获得该笔实付金额的 {{rate}}% 作为返利额度。",
+    "Transferable rewards": "可转返利",
+    "Frozen rewards": "冻结返利",
+    "Frozen Rewards": "冻结返利",
+    "Total rewards": "累计返利",
+    "Frozen rewards cannot be transferred until they are unfrozen.": "冻结返利解冻后才能转入账户余额。",
+    "Affiliate quota": "邀请返利额度",
+    "View balances and manage transferable affiliate quota.": "查看返利余额并管理可转返利额度。",
+    "Failed to operate affiliate quota": "返利额度操作失败",
+    "Affiliate quota updated successfully": "返利额度更新成功",
+    "Freeze": "冻结",
+    "Unfreeze": "解冻",
+    "Deduct": "扣减",
+    "Recent records": "最近记录",
+    "Reward": "返利奖励",
+    "Invitation and rewards": "邀请与返利",
+    "Manage affiliate quota": "管理返利额度",
+    "Affiliate Quota": "邀请返利额度"
   }
 }

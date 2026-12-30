@@ -24,6 +24,7 @@ import { Dialog } from '@/components/dialog'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { formatQuota, formatTimestampToDate } from '@/lib/format'
+import { requireServerSuccess } from '@/lib/server-error-message'
 
 import { getAffiliateRewards } from '../../api'
 import type { AffiliateRewardRecord } from '../../types'
@@ -33,7 +34,14 @@ interface RewardsDetailDialogProps {
   onOpenChange: (open: boolean) => void
 }
 
-function rewardTypeLabel(record: AffiliateRewardRecord, t: (key: string) => string) {
+function rewardTypeLabel(
+  record: AffiliateRewardRecord,
+  t: (key: string) => string
+) {
+  if (record.action === 'freeze') return t('Freeze')
+  if (record.action === 'unfreeze') return t('Unfreeze')
+  if (record.action === 'deduct') return t('Deduct')
+  if (record.action === 'transfer') return t('Transfer')
   if (record.type === 'invite_register') {
     if (record.role === 'inviter_l2') {
       return t('Invite registration reward (second-level inviter)')
@@ -50,15 +58,24 @@ function rewardTypeLabel(record: AffiliateRewardRecord, t: (key: string) => stri
     : t('Recharge commission (invitee)')
 }
 
+function rewardAmountPrefix(record: AffiliateRewardRecord) {
+  return record.action === 'deduct' ||
+    record.action === 'transfer' ||
+    record.action === 'freeze'
+    ? '-'
+    : '+'
+}
+
 export function RewardsDetailDialog(props: RewardsDetailDialogProps) {
   const { t } = useTranslation()
   const [page, setPage] = useState(1)
   const pageSize = 10
   const query = useQuery({
     queryKey: ['affiliate-rewards', page],
-    queryFn: () => getAffiliateRewards(page, pageSize),
+    queryFn: async () =>
+      requireServerSuccess(await getAffiliateRewards(page, pageSize)),
     enabled: props.open,
-    staleTime: 15_000,
+    staleTime: 0,
   })
   const items = query.data?.data?.items ?? []
   const total = query.data?.data?.total ?? 0
@@ -84,6 +101,9 @@ export function RewardsDetailDialog(props: RewardsDetailDialogProps) {
               </div>
             )
           }
+          if (query.isError) {
+            return <p role='alert'>{t('Failed to load')}</p>
+          }
           if (items.length === 0) {
             return (
               <p className='text-muted-foreground py-8 text-center text-sm'>
@@ -106,10 +126,12 @@ export function RewardsDetailDialog(props: RewardsDetailDialogProps) {
                       {formatTimestampToDate(record.created_at, 'seconds')}
                       {record.rate > 0 ? ` · ${record.rate}%` : ''}
                       {record.base_money > 0 ? ` · ${record.base_money}` : ''}
+                      {record.reason ? ` · ${record.reason}` : ''}
                     </div>
                   </div>
                   <div className='font-semibold tabular-nums'>
-                    +{formatQuota(record.quota)}
+                    {rewardAmountPrefix(record)}
+                    {formatQuota(record.quota)}
                   </div>
                 </div>
               ))}

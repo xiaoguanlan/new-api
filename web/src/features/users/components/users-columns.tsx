@@ -236,6 +236,29 @@ export function useUsersColumns(): ColumnDef<User>[] {
         meta: { mobileOrder: 20 },
       },
       {
+        id: 'affiliate_quota',
+        header: t('Affiliate Quota'),
+        cell: ({ row }) => (
+          <div className='text-xs font-normal'>
+            <div>
+              {t('Transferable rewards')}:{' '}
+              <span className='tabular-nums'>
+                {formatQuota(row.original.aff_quota ?? 0)}
+              </span>
+            </div>
+            <div className='text-muted-foreground'>
+              {t('Frozen rewards')}:{' '}
+              <span className='tabular-nums'>
+                {formatQuota(row.original.aff_frozen_quota ?? 0)}
+              </span>
+            </div>
+          </div>
+        ),
+        enableSorting: false,
+        size: 180,
+        meta: { mobileHidden: true },
+      },
+      {
         id: 'invite_info',
         header: t('Invite Info'),
         cell: ({ row }) => {

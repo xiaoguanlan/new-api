@@ -100,9 +100,12 @@ type User struct {
 	Group                string  `json:"group" gorm:"type:varchar(64);default:'default'"`
 	AffCode              string  `json:"aff_code" gorm:"type:varchar(32);column:aff_code;uniqueIndex"`
 	AffCount             int     `json:"aff_count" gorm:"type:int;default:0;column:aff_count"`
-	AffQuota             int     `json:"aff_quota" gorm:"type:int;default:0;column:aff_quota"`           // 邀请剩余额度
-	AffHistoryQuota      int     `json:"aff_history_quota" gorm:"type:int;default:0;column:aff_history"` // 邀请历史额度
+	AffQuota             int     `json:"aff_quota" gorm:"type:int;default:0;column:aff_quota"`                  // 邀请剩余额度
+	AffHistoryQuota      int     `json:"aff_history_quota" gorm:"type:int;default:0;column:aff_history"`        // 邀请历史额度
+	AffFrozenQuota       int     `json:"aff_frozen_quota" gorm:"type:bigint;default:0;column:aff_frozen_quota"` // 冻结返利额度
 	InviterId            int     `json:"inviter_id" gorm:"type:int;column:inviter_id;index"`
+	InviterUsername      string  `json:"inviter_username,omitempty" gorm:"-"`
+	InviterDisplayName   string  `json:"inviter_display_name,omitempty" gorm:"-"`
 	// AffCommissionEnabled 是充值返佣的用户级总开关；nil 视为开启，只有显式 false 才关闭。
 	AffCommissionEnabled *bool `json:"aff_commission_enabled" gorm:"column:aff_commission_enabled"`
 	// AffCommissionEnrolledAt 记录注册时是否满足返佣资格（开关开启且在时间窗内）。
@@ -537,7 +540,7 @@ func GetSelfUserById(id int) (*User, error) {
 		"id", "username", "display_name", "role", "status", "email",
 		"github_id", "discord_id", "oidc_id", "wechat_id", "telegram_id",
 		"group", "quota", "used_quota", "request_count", "aff_code", "aff_count",
-		"aff_quota", "aff_history", "inviter_id", "aff_commission_enabled",
+		"aff_quota", "aff_history", "aff_frozen_quota", "inviter_id", "aff_commission_enabled",
 		"aff_commission_enrolled_at", "linux_do_id", "setting",
 		"stripe_customer", "auth_version",
 		"CASE WHEN password <> '' THEN 1 ELSE 0 END AS has_password",
@@ -614,12 +617,16 @@ func (user *User) TransferAffQuotaToQuota(quota int) error {
 		return common.NewMessage("Invitation quota is insufficient!")
 	}
 
+	availableBefore, frozenBefore := user.AffQuota, user.AffFrozenQuota
 	// 更新用户额度
 	user.AffQuota -= quota
 	user.Quota += quota
 
 	// 保存用户状态
 	if err := tx.Save(user).Error; err != nil {
+		return err
+	}
+	if err := recordAffiliateQuotaOperationTx(tx, user.Id, user.Id, AffiliateRewardActionTransfer, quota, "", availableBefore, user.AffQuota, frozenBefore, user.AffFrozenQuota); err != nil {
 		return err
 	}
 
@@ -854,6 +861,7 @@ func (user *User) UpdateWithTx(tx *gorm.DB, updatePassword bool) error {
 		"aff_count",
 		"aff_quota",
 		"aff_history",
+		"aff_frozen_quota",
 		"auth_version",
 	).Updates(newUser).Error; err != nil {
 		return err

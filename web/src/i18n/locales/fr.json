@@ -7483,6 +7483,23 @@
     "Share your invite code or link to invite new users to register.": "Partagez votre code ou lien d’invitation pour inviter de nouveaux utilisateurs à s’inscrire.",
     "Level 1 reward: When a friend you invited directly tops up, you receive {{rate}}% of the amount they paid as reward quota.": "Récompense de niveau 1 : lorsqu’un ami que vous avez invité directement recharge son compte, vous recevez {{rate}}% du montant payé sous forme de quota.",
     "The invited friend receives {{rate}}% of the amount they paid as reward quota.": "L’ami invité reçoit {{rate}}% du montant payé sous forme de quota de récompense.",
-    "Level 2 reward: When a user invited by your friend tops up, you receive {{rate}}% of the amount they paid as reward quota.": "Récompense de niveau 2 : lorsqu’un utilisateur invité par votre ami recharge son compte, vous recevez {{rate}}% du montant payé sous forme de quota."
+    "Level 2 reward: When a user invited by your friend tops up, you receive {{rate}}% of the amount they paid as reward quota.": "Récompense de niveau 2 : lorsqu’un utilisateur invité par votre ami recharge son compte, vous recevez {{rate}}% du montant payé sous forme de quota.",
+    "Transferable rewards": "Transferable rewards",
+    "Frozen rewards": "Frozen rewards",
+    "Frozen Rewards": "Frozen Rewards",
+    "Total rewards": "Total rewards",
+    "Frozen rewards cannot be transferred until they are unfrozen.": "Frozen rewards cannot be transferred until they are unfrozen.",
+    "Affiliate quota": "Affiliate quota",
+    "View balances and manage transferable affiliate quota.": "View balances and manage transferable affiliate quota.",
+    "Failed to operate affiliate quota": "Failed to operate affiliate quota",
+    "Affiliate quota updated successfully": "Affiliate quota updated successfully",
+    "Freeze": "Freeze",
+    "Unfreeze": "Unfreeze",
+    "Deduct": "Deduct",
+    "Recent records": "Recent records",
+    "Reward": "Reward",
+    "Invitation and rewards": "Invitation and rewards",
+    "Manage affiliate quota": "Manage affiliate quota",
+    "Affiliate Quota": "Affiliate Quota"
   }
 }

@@ -50,7 +50,10 @@ export const userSchema = z.object({
   aff_count: z.number().optional(),
   aff_quota: z.number().optional(),
   aff_history_quota: z.number().optional(),
+  aff_frozen_quota: z.number().optional(),
   inviter_id: z.number().optional(),
+  inviter_username: z.string().optional(),
+  inviter_display_name: z.string().optional(),
   aff_commission_enabled: z.boolean().nullable().optional(),
   aff_commission_enrolled_at: z.number().optional(),
   linux_do_id: z.string().optional(),
@@ -146,6 +149,32 @@ export interface ManageUserQuotaPayload {
   action: 'add_quota'
   mode: QuotaAdjustMode
   value: number
+}
+
+export type AffiliateQuotaOperation = 'freeze' | 'unfreeze' | 'deduct'
+
+export interface AffiliateQuotaOperationPayload {
+  action: AffiliateQuotaOperation
+  quota: number
+  reason?: string
+}
+
+export interface AffiliateRewardRecord {
+  id: number
+  user_id: number
+  type: string
+  role: string
+  source: string
+  source_id: string
+  quota: number
+  action?: string
+  operator_user_id?: number
+  reason?: string
+  available_before?: number
+  available_after?: number
+  frozen_before?: number
+  frozen_after?: number
+  created_at: number
 }
 
 // ============================================================================

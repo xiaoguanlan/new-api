@@ -7483,6 +7483,23 @@
     "Share your invite code or link to invite new users to register.": "分享您的邀請碼或邀請連結，邀請新使用者註冊。",
     "Level 1 reward: When a friend you invited directly tops up, you receive {{rate}}% of the amount they paid as reward quota.": "一級佣金：您直接邀請的好友儲值後，您可獲得該筆實付金額的 {{rate}}% 作為佣金額度。",
     "The invited friend receives {{rate}}% of the amount they paid as reward quota.": "好友可獲得實付金額 {{rate}}% 的佣金額度。",
-    "Level 2 reward: When a user invited by your friend tops up, you receive {{rate}}% of the amount they paid as reward quota.": "二級佣金：您直接邀請的好友再邀請的新使用者儲值後，您可獲得該筆實付金額的 {{rate}}% 作為佣金額度。"
+    "Level 2 reward: When a user invited by your friend tops up, you receive {{rate}}% of the amount they paid as reward quota.": "二級佣金：您直接邀請的好友再邀請的新使用者儲值後，您可獲得該筆實付金額的 {{rate}}% 作為佣金額度。",
+    "Transferable rewards": "Transferable rewards",
+    "Frozen rewards": "Frozen rewards",
+    "Frozen Rewards": "Frozen Rewards",
+    "Total rewards": "Total rewards",
+    "Frozen rewards cannot be transferred until they are unfrozen.": "Frozen rewards cannot be transferred until they are unfrozen.",
+    "Affiliate quota": "Affiliate quota",
+    "View balances and manage transferable affiliate quota.": "View balances and manage transferable affiliate quota.",
+    "Failed to operate affiliate quota": "Failed to operate affiliate quota",
+    "Affiliate quota updated successfully": "Affiliate quota updated successfully",
+    "Freeze": "Freeze",
+    "Unfreeze": "Unfreeze",
+    "Deduct": "Deduct",
+    "Recent records": "Recent records",
+    "Reward": "Reward",
+    "Invitation and rewards": "Invitation and rewards",
+    "Manage affiliate quota": "Manage affiliate quota",
+    "Affiliate Quota": "Affiliate Quota"
   }
 }

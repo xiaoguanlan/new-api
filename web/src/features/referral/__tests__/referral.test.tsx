@@ -51,6 +51,7 @@ it('shows the reward amounts and opens transfer and detail actions', async () =>
       <ReferralTransferCard
         availableQuota={1500000}
         historyQuota={3000000}
+        frozenQuota={500000}
         invitedCount={2}
         complianceConfirmed
         onTransfer={onTransfer}
@@ -59,6 +60,8 @@ it('shows the reward amounts and opens transfer and detail actions', async () =>
     </I18nextProvider>
   )
   expect(screen.getByText('可转返利额度')).toBeVisible()
+  expect(screen.getByText('冻结返利')).toBeVisible()
+  expect(screen.getByText('冻结返利解冻后才能转入账户余额。')).toBeVisible()
   expect(screen.getByText('$3')).toBeVisible()
   expect(screen.getByText('$6')).toBeVisible()
   await userEvent.click(screen.getByRole('button', { name: '转入余额' }))

@@ -12,6 +12,12 @@ import (
 )
 
 const (
+	AffiliateRewardActionReward   = "reward"
+	AffiliateRewardActionTransfer = "transfer"
+	AffiliateRewardActionFreeze   = "freeze"
+	AffiliateRewardActionUnfreeze = "unfreeze"
+	AffiliateRewardActionDeduct   = "deduct"
+
 	AffiliateRewardTypeInviteRegister     = "invite_register"
 	AffiliateRewardTypeRechargeCommission = "recharge_commission"
 
@@ -40,6 +46,13 @@ type AffiliateRewardRecord struct {
 	BaseQuota          int64   `json:"base_quota"`
 	Rate               float64 `json:"rate"`
 	Quota              int64   `json:"quota"`
+	Action             string  `json:"action" gorm:"type:varchar(16);index"`
+	OperatorUserId     int     `json:"operator_user_id" gorm:"index"`
+	Reason             string  `json:"reason" gorm:"type:varchar(255)"`
+	AvailableBefore    int     `json:"available_before"`
+	AvailableAfter     int     `json:"available_after"`
+	FrozenBefore       int     `json:"frozen_before"`
+	FrozenAfter        int     `json:"frozen_after"`
 	CreatedAt          int64   `json:"created_at" gorm:"bigint;index;index:idx_aff_reward_user_time,priority:2"`
 }
 
@@ -99,9 +112,96 @@ func insertAffiliateRewardRecord(tx *gorm.DB, record *AffiliateRewardRecord) {
 	if record.CreatedAt == 0 {
 		record.CreatedAt = common.GetTimestamp()
 	}
+	if record.Action == "" {
+		record.Action = AffiliateRewardActionReward
+	}
 	if err := tx.Create(record).Error; err != nil {
 		common.SysError(common.LogText("failed to record affiliate reward: %s", err.Error()))
 	}
+}
+
+// recordAffiliateQuotaOperationTx records a balance-changing operation in the
+// same transaction as the user balance update.
+func recordAffiliateQuotaOperationTx(tx *gorm.DB, userId, operatorUserId int, action string, quota int, reason string, availableBefore, availableAfter, frozenBefore, frozenAfter int) error {
+	record := &AffiliateRewardRecord{
+		UserId:          userId,
+		Type:            "quota_operation",
+		Role:            "owner",
+		Source:          action,
+		SourceId:        fmt.Sprintf("%s:%d:%d", action, userId, time.Now().UnixNano()),
+		Quota:           int64(quota),
+		Action:          action,
+		OperatorUserId:  operatorUserId,
+		Reason:          reason,
+		AvailableBefore: availableBefore,
+		AvailableAfter:  availableAfter,
+		FrozenBefore:    frozenBefore,
+		FrozenAfter:     frozenAfter,
+	}
+	if err := tx.Create(record).Error; err != nil {
+		common.SysError(common.LogText("failed to record affiliate quota operation: %s", err.Error()))
+		return err
+	}
+	return nil
+}
+
+// OperateAffiliateQuota changes the transferable affiliate balance. Frozen
+// quota is deliberately excluded from deduction and transfer operations.
+func OperateAffiliateQuota(userId, operatorUserId, operatorRole int, action string, quota int, reason string) (*User, error) {
+	if userId <= 0 || quota <= 0 || quota > common.MaxWalletQuota {
+		return nil, common.NewMessage("Invalid affiliate quota operation")
+	}
+	if action != AffiliateRewardActionFreeze && action != AffiliateRewardActionUnfreeze && action != AffiliateRewardActionDeduct {
+		return nil, common.NewMessage("Invalid affiliate quota operation")
+	}
+	var updated User
+	err := DB.Transaction(func(tx *gorm.DB) error {
+		var user User
+		if err := lockForUpdate(tx).First(&user, userId).Error; err != nil {
+			return err
+		}
+		if operatorRole != common.RoleRootUser && operatorRole <= user.Role {
+			return ErrUserQuotaPermission
+		}
+		availableBefore, frozenBefore := user.AffQuota, user.AffFrozenQuota
+		switch action {
+		case AffiliateRewardActionFreeze:
+			if user.AffQuota < quota {
+				return common.NewMessage("Transferable affiliate quota is insufficient")
+			}
+			user.AffQuota -= quota
+			user.AffFrozenQuota += quota
+		case AffiliateRewardActionUnfreeze:
+			if user.AffFrozenQuota < quota {
+				return common.NewMessage("Frozen affiliate quota is insufficient")
+			}
+			user.AffFrozenQuota -= quota
+			user.AffQuota += quota
+		case AffiliateRewardActionDeduct:
+			if user.AffQuota < quota {
+				return common.NewMessage("Transferable affiliate quota is insufficient")
+			}
+			user.AffQuota -= quota
+		}
+		if user.AffQuota < 0 || user.AffFrozenQuota < 0 || user.AffQuota > common.MaxWalletQuota || user.AffFrozenQuota > common.MaxWalletQuota {
+			return ErrWalletQuotaLimitExceeded
+		}
+		if err := tx.Model(&User{}).Where("id = ?", user.Id).Updates(map[string]any{
+			"aff_quota":        user.AffQuota,
+			"aff_frozen_quota": user.AffFrozenQuota,
+		}).Error; err != nil {
+			return err
+		}
+		if err := recordAffiliateQuotaOperationTx(tx, user.Id, operatorUserId, action, quota, reason, availableBefore, user.AffQuota, frozenBefore, user.AffFrozenQuota); err != nil {
+			return err
+		}
+		updated = user
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &updated, nil
 }
 
 func addUserAffiliateQuotaTx(tx *gorm.DB, userId int, quota int64) error {

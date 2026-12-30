@@ -53,6 +53,7 @@ import {
 } from '@/stores/system-config-store'
 
 import type { User } from '../../types'
+import { AffiliateQuotaDialog } from '../affiliate-quota-dialog'
 import { useUsersColumns } from '../users-columns'
 import { UsersProvider } from '../users-provider'
 import { UsersTable } from '../users-table'
@@ -104,6 +105,46 @@ function QuotaTable(props: { remaining: number; used: number }) {
           </tr>
         ))}
       </thead>
+      <tbody>
+        {table.getRowModel().rows.map((row) => (
+          <tr key={row.id}>
+            {row.getVisibleCells().map((cell) => (
+              <td key={cell.id}>
+                {flexRender(cell.column.columnDef.cell, cell.getContext())}
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  )
+}
+
+function AffiliateQuotaTable() {
+  const columns = useUsersColumns().filter(
+    (column) => column.id === 'affiliate_quota'
+  )
+  const table = useReactTable({
+    columns,
+    data: [
+      {
+        id: 1,
+        username: 'test',
+        display_name: '',
+        role: 1,
+        status: 1,
+        quota: 0,
+        used_quota: 0,
+        request_count: 0,
+        group: 'default',
+        aff_quota: 1500000,
+        aff_frozen_quota: 500000,
+      } as User,
+    ],
+    getCoreRowModel: getCoreRowModel(),
+  })
+  return (
+    <table>
       <tbody>
         {table.getRowModel().rows.map((row) => (
           <tr key={row.id}>
@@ -173,6 +214,89 @@ it('shows balance above secondary usage text and opens quota details on click', 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   )
   expect(trigger).toHaveFocus()
+})
+
+it('shows transferable and frozen affiliate quota in the user list', () => {
+  render(
+    <I18nextProvider i18n={i18n}>
+      <AffiliateQuotaTable />
+    </I18nextProvider>
+  )
+  expect(screen.getByText('$3').parentElement).toHaveTextContent(
+    'Transferable rewards: $3'
+  )
+  expect(screen.getByText('$1').parentElement).toHaveTextContent(
+    'Frozen rewards: $1'
+  )
+})
+
+it('rejects negative and excessive deductions and sends only the requested transferable amount', async () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  clients.push(client)
+  const get = vi
+    .spyOn(api, 'get')
+    .mockResolvedValue({
+      data: { success: true, data: { items: [], total: 0 } },
+    })
+  const post = vi
+    .spyOn(api, 'post')
+    .mockResolvedValue({ data: { success: true } })
+  const onSuccess = vi.fn()
+  const user: User = {
+    id: 22,
+    username: 'member',
+    display_name: '',
+    role: 1,
+    status: 1,
+    quota: 0,
+    used_quota: 0,
+    request_count: 0,
+    group: 'default',
+    aff_quota: 1500000,
+    aff_frozen_quota: 500000,
+    aff_history_quota: 5000000,
+  }
+  render(
+    <QueryClientProvider client={client}>
+      <I18nextProvider i18n={i18n}>
+        <AffiliateQuotaDialog
+          open
+          onOpenChange={vi.fn()}
+          user={user}
+          onSuccess={onSuccess}
+        />
+      </I18nextProvider>
+    </QueryClientProvider>
+  )
+  const confirm = await screen.findByRole('button', { name: 'Confirm' })
+  const input = screen.getByRole('spinbutton')
+  await userEvent.click(screen.getByRole('button', { name: 'Deduct' }))
+  await userEvent.type(input, '-1')
+  expect(confirm).toBeDisabled()
+  await userEvent.clear(input)
+  await userEvent.type(input, '4')
+  expect(confirm).toBeDisabled()
+  expect(post).not.toHaveBeenCalled()
+  expect(screen.getByText(/Total rewards/)).toHaveTextContent(
+    'Total rewards: $10'
+  )
+  await userEvent.clear(input)
+  await userEvent.type(input, '2')
+  await userEvent.type(
+    screen.getByRole('textbox', { name: 'Reason' }),
+    'review'
+  )
+  await userEvent.click(confirm)
+  await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1))
+  expect(post).toHaveBeenCalledWith('/api/user/22/aff-quota/operate', {
+    action: 'deduct',
+    quota: 1000000,
+    reason: 'review',
+  })
+  get.mockRestore()
+  post.mockRestore()
 })
 
 it.each([0, 500000])(

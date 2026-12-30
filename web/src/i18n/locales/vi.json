@@ -7483,6 +7483,23 @@
     "Share your invite code or link to invite new users to register.": "Chia sẻ mã hoặc liên kết mời để mời người dùng mới đăng ký.",
     "Level 1 reward: When a friend you invited directly tops up, you receive {{rate}}% of the amount they paid as reward quota.": "Thưởng cấp 1: Khi bạn bè do bạn mời trực tiếp nạp tiền, bạn nhận {{rate}}% số tiền đã thanh toán dưới dạng quota thưởng.",
     "The invited friend receives {{rate}}% of the amount they paid as reward quota.": "Người bạn được mời nhận {{rate}}% số tiền đã thanh toán dưới dạng quota thưởng.",
-    "Level 2 reward: When a user invited by your friend tops up, you receive {{rate}}% of the amount they paid as reward quota.": "Thưởng cấp 2: Khi người dùng do bạn bè của bạn mời nạp tiền, bạn nhận {{rate}}% số tiền đã thanh toán dưới dạng quota thưởng."
+    "Level 2 reward: When a user invited by your friend tops up, you receive {{rate}}% of the amount they paid as reward quota.": "Thưởng cấp 2: Khi người dùng do bạn bè của bạn mời nạp tiền, bạn nhận {{rate}}% số tiền đã thanh toán dưới dạng quota thưởng.",
+    "Transferable rewards": "Transferable rewards",
+    "Frozen rewards": "Frozen rewards",
+    "Frozen Rewards": "Frozen Rewards",
+    "Total rewards": "Total rewards",
+    "Frozen rewards cannot be transferred until they are unfrozen.": "Frozen rewards cannot be transferred until they are unfrozen.",
+    "Affiliate quota": "Affiliate quota",
+    "View balances and manage transferable affiliate quota.": "View balances and manage transferable affiliate quota.",
+    "Failed to operate affiliate quota": "Failed to operate affiliate quota",
+    "Affiliate quota updated successfully": "Affiliate quota updated successfully",
+    "Freeze": "Freeze",
+    "Unfreeze": "Unfreeze",
+    "Deduct": "Deduct",
+    "Recent records": "Recent records",
+    "Reward": "Reward",
+    "Invitation and rewards": "Invitation and rewards",
+    "Manage affiliate quota": "Manage affiliate quota",
+    "Affiliate Quota": "Affiliate Quota"
   }
 }

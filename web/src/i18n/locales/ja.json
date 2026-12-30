@@ -7483,6 +7483,23 @@
     "Share your invite code or link to invite new users to register.": "招待コードまたは招待リンクを共有して、新しいユーザーを招待してください。",
     "Level 1 reward: When a friend you invited directly tops up, you receive {{rate}}% of the amount they paid as reward quota.": "1段階目の還元：あなたが直接招待した友人がチャージすると、支払額の{{rate}}%が還元クォータとして付与されます。",
     "The invited friend receives {{rate}}% of the amount they paid as reward quota.": "招待された友人は、支払額の{{rate}}%を還元クォータとして受け取れます。",
-    "Level 2 reward: When a user invited by your friend tops up, you receive {{rate}}% of the amount they paid as reward quota.": "2段階目の還元：あなたの友人が招待したユーザーがチャージすると、支払額の{{rate}}%が還元クォータとして付与されます。"
+    "Level 2 reward: When a user invited by your friend tops up, you receive {{rate}}% of the amount they paid as reward quota.": "2段階目の還元：あなたの友人が招待したユーザーがチャージすると、支払額の{{rate}}%が還元クォータとして付与されます。",
+    "Transferable rewards": "Transferable rewards",
+    "Frozen rewards": "Frozen rewards",
+    "Frozen Rewards": "Frozen Rewards",
+    "Total rewards": "Total rewards",
+    "Frozen rewards cannot be transferred until they are unfrozen.": "Frozen rewards cannot be transferred until they are unfrozen.",
+    "Affiliate quota": "Affiliate quota",
+    "View balances and manage transferable affiliate quota.": "View balances and manage transferable affiliate quota.",
+    "Failed to operate affiliate quota": "Failed to operate affiliate quota",
+    "Affiliate quota updated successfully": "Affiliate quota updated successfully",
+    "Freeze": "Freeze",
+    "Unfreeze": "Unfreeze",
+    "Deduct": "Deduct",
+    "Recent records": "Recent records",
+    "Reward": "Reward",
+    "Invitation and rewards": "Invitation and rewards",
+    "Manage affiliate quota": "Manage affiliate quota",
+    "Affiliate Quota": "Affiliate Quota"
   }
 }

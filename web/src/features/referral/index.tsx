@@ -19,17 +19,17 @@ For commercial licensing, please contact support@quantumnous.com
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { ErrorState } from '@/components/error-state'
 import { SectionPageLayout } from '@/components/layout'
 import {
   CardStaggerContainer,
   CardStaggerItem,
 } from '@/components/page-transition'
-import { ErrorState } from '@/components/error-state'
 import { Skeleton } from '@/components/ui/skeleton'
 
-import { InvitedUsersCard } from './components/invited-users-card'
 import { RewardsDetailDialog } from './components/dialogs/rewards-detail-dialog'
 import { TransferDialog } from './components/dialogs/transfer-dialog'
+import { InvitedUsersCard } from './components/invited-users-card'
 import { ReferralInviteCard } from './components/referral-invite-card'
 import { ReferralTransferCard } from './components/referral-transfer-card'
 import { useAffiliate } from './hooks/use-affiliate'
@@ -88,6 +88,7 @@ export function Referral() {
             <ReferralTransferCard
               availableQuota={self.aff_quota ?? 0}
               historyQuota={self.aff_history_quota ?? 0}
+              frozenQuota={self.aff_frozen_quota ?? 0}
               invitedCount={self.aff_count ?? 0}
               complianceConfirmed={complianceConfirmed}
               onTransfer={() => setTransferDialogOpen(true)}
@@ -113,7 +114,9 @@ export function Referral() {
   return (
     <>
       <SectionPageLayout>
-        <SectionPageLayout.Title>{t('Referral Rewards')}</SectionPageLayout.Title>
+        <SectionPageLayout.Title>
+          {t('Referral Rewards')}
+        </SectionPageLayout.Title>
         <SectionPageLayout.Content>{content}</SectionPageLayout.Content>
       </SectionPageLayout>
 

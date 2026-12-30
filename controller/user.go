@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/i18n"
@@ -400,6 +401,16 @@ func GetUser(c *gin.Context) {
 		common.ApiErrorT(c, "No permission to access users of same or higher level")
 		return
 	}
+	if user.InviterId > 0 {
+		var inviter struct {
+			Username    string
+			DisplayName string
+		}
+		if err := model.DB.Model(&model.User{}).Select("username", "display_name").First(&inviter, user.InviterId).Error; err == nil {
+			user.InviterUsername = inviter.Username
+			user.InviterDisplayName = inviter.DisplayName
+		}
+	}
 	user.AdminPermissions = authz.Capabilities(user.Id, user.Role)
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
@@ -479,6 +490,66 @@ func GetAffRecords(c *gin.Context) {
 	common.ApiSuccess(c, pageInfo)
 }
 
+type AdminAffiliateQuotaOperationRequest struct {
+	Action string `json:"action" binding:"required"`
+	Quota  int    `json:"quota" binding:"required"`
+	Reason string `json:"reason"`
+}
+
+func OperateAdminAffiliateQuota(c *gin.Context) {
+	userId, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		common.ApiErrorT(c, "Invalid parameters")
+		return
+	}
+	var req AdminAffiliateQuotaOperationRequest
+	if err := common.DecodeJson(c.Request.Body, &req); err != nil || utf8.RuneCountInString(req.Reason) > 255 {
+		common.ApiErrorT(c, "Invalid parameters")
+		return
+	}
+	updated, err := model.OperateAffiliateQuota(userId, c.GetInt("id"), c.GetInt("role"), req.Action, req.Quota, req.Reason)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	model.RecordOperationAuditLog(c.GetInt("id"), c.GetInt("role"), "Affiliate quota operation", c.ClientIP(), "user.affiliate_quota_"+req.Action, map[string]any{
+		"target_user_id":   userId,
+		"action":           req.Action,
+		"quota":            req.Quota,
+		"reason":           req.Reason,
+		"aff_quota":        updated.AffQuota,
+		"aff_frozen_quota": updated.AffFrozenQuota,
+	}, auditOperatorInfo(c), &model.AuditRequestInfo{Method: c.Request.Method, Route: c.FullPath(), Status: http.StatusOK, Success: true}, c)
+	markAuditLogged(c)
+	common.ApiSuccess(c, gin.H{"aff_quota": updated.AffQuota, "aff_frozen_quota": updated.AffFrozenQuota})
+}
+
+func GetAdminAffRecords(c *gin.Context) {
+	userId, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		common.ApiErrorT(c, "Invalid parameters")
+		return
+	}
+	target, err := model.GetUserById(userId, false)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	if !canManageTargetRole(c.GetInt("role"), target.Role) {
+		common.ApiErrorT(c, "No permission to access users of same or higher level")
+		return
+	}
+	pageInfo := common.GetPageQuery(c)
+	records, total, err := model.GetUserAffiliateRewardRecords(userId, pageInfo.GetStartIdx(), pageInfo.GetPageSize())
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	pageInfo.SetTotal(int(total))
+	pageInfo.SetItems(records)
+	common.ApiSuccess(c, pageInfo)
+}
+
 func GetAffInvitedUsers(c *gin.Context) {
 	pageInfo := common.GetPageQuery(c)
 	invited, total, err := model.GetUserInvitedUsers(c.GetInt("id"), pageInfo.GetStartIdx(), pageInfo.GetPageSize())
@@ -546,6 +617,7 @@ func buildSelfUserData(user *model.User) map[string]any {
 		"aff_count":                  user.AffCount,
 		"aff_quota":                  user.AffQuota,
 		"aff_history_quota":          user.AffHistoryQuota,
+		"aff_frozen_quota":           user.AffFrozenQuota,
 		"inviter_id":                 user.InviterId,
 		"aff_commission_enabled":     user.AffCommissionEnabled,
 		"aff_commission_enrolled_at": user.AffCommissionEnrolledAt,

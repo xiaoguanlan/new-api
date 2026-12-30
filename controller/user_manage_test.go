@@ -465,6 +465,156 @@ func TestManageUserQuotaTargetsAndWalletBounds(t *testing.T) {
 	}
 }
 
+func TestAffiliateQuotaDashboard(t *testing.T) {
+	db := setupManageUserTestDB(t)
+	require.NoError(t, db.AutoMigrate(&model.AffiliateRewardRecord{}))
+	operator := createQuotaTestOperator(t, db, common.RoleAdminUser)
+	target := model.User{Username: "recipient", AffCode: "recipient", InviterId: operator.Id, AffQuota: 1000, AffHistoryQuota: 1200, Role: common.RoleCommonUser, Status: common.UserStatusEnabled}
+	require.NoError(t, db.Create(&target).Error)
+	admin, err := service.CreateLoginSession(operator.Id, "password", "127.0.0.1", "affiliate-test")
+	require.NoError(t, err)
+	member, err := service.CreateLoginSession(target.Id, "password", "127.0.0.1", "affiliate-test")
+	require.NoError(t, err)
+	router := gin.New()
+	router.Use(middleware.RequestId())
+	router.POST("/api/user/:id/aff-quota/operate", middleware.AdminAuth(), OperateAdminAffiliateQuota)
+	router.GET("/api/user/:id/aff/records", middleware.AdminAuth(), GetAdminAffRecords)
+	router.GET("/api/user/aff/records", middleware.UserAuth(), GetAffRecords)
+	router.GET("/api/user/self", middleware.UserAuth(), GetSelf)
+	router.GET("/api/user/:id", middleware.AdminAuth(), GetUser)
+	request := func(token, path, body string) *httptest.ResponseRecorder {
+		t.Helper()
+		method := http.MethodGet
+		if body != "" {
+			method = http.MethodPost
+		}
+		req := httptest.NewRequest(method, "/api/user/"+path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		return w
+	}
+	id := strconv.Itoa(target.Id)
+	path := id + "/aff-quota/operate"
+	for _, route := range []string{"GET /api/user/:id/aff/records", "POST /api/user/:id/aff-quota/operate"} {
+		rule, ok := middleware.AccessTokenRouteRule(route)
+		require.True(t, ok)
+		assert.Equal(t, "session", rule.Kind())
+	}
+	body := `{"action":"freeze","quota":400,"reason":"review"}`
+	assert.Equal(t, http.StatusUnauthorized, request("", path, body).Code)
+	assert.Equal(t, http.StatusForbidden, request(member.AccessToken, path, body).Code)
+	assert.Equal(t, http.StatusForbidden, request(member.AccessToken, id+"/aff/records", "").Code)
+	assert.Contains(t, request(admin.AccessToken, "9999/aff/records", "").Body.String(), `"success":false`)
+	assert.Contains(t, request(admin.AccessToken, "9999/aff-quota/operate", body).Body.String(), `"success":false`)
+	for _, invalid := range []string{
+		`{"action":"freeze","quota":-100}`,
+		`{"action":"freeze","quota":0}`,
+		`{"action":"unfreeze","quota":1}`,
+		`{"action":"transfer","quota":10}`,
+		`{"action":"deduct","quota":1001}`,
+		`{"action":"deduct","quota":1,"reason":"` + strings.Repeat("核", 256) + `"}`,
+	} {
+		assert.Contains(t, request(admin.AccessToken, path, invalid).Body.String(), `"success":false`)
+	}
+	w := request(admin.AccessToken, path, body)
+	require.Contains(t, w.Body.String(), `"success":true`)
+	var audits []model.AuditLog
+	require.NoError(t, model.LOG_DB.Where("request_id = ?", w.Header().Get(common.RequestIdKey)).Find(&audits).Error)
+	assert.Len(t, audits, 1)
+	longReason := strings.Repeat("核", 100)
+	w = request(admin.AccessToken, path, `{"action":"unfreeze","quota":100,"reason":"`+longReason+`"}`)
+	require.Contains(t, w.Body.String(), `"success":true`)
+	w = request(admin.AccessToken, path, `{"action":"deduct","quota":200,"reason":"adjustment"}`)
+	require.Contains(t, w.Body.String(), `"success":true`)
+	detail := request(admin.AccessToken, id, "").Body.String()
+	assert.Contains(t, detail, `"inviter_username":"root-operator"`)
+	assert.Contains(t, detail, `"aff_quota":500`)
+	assert.Contains(t, detail, `"aff_frozen_quota":300`)
+	assert.Contains(t, detail, `"aff_history_quota":1200`)
+	self := request(member.AccessToken, "self", "").Body.String()
+	assert.Contains(t, self, `"aff_quota":500`)
+	assert.Contains(t, self, `"aff_frozen_quota":300`)
+	for _, actor := range []struct{ token, path string }{{admin.AccessToken, id + "/aff/records"}, {member.AccessToken, "aff/records"}} {
+		page := request(actor.token, actor.path+"?p=2&page_size=1", "").Body.String()
+		assert.Contains(t, page, `"total":3`)
+		assert.Contains(t, page, `"action":"unfreeze"`)
+		assert.Contains(t, page, longReason)
+		assert.NotContains(t, page, `"action":"deduct"`)
+	}
+	assert.Contains(t, request(admin.AccessToken, "aff/records", "").Body.String(), `"total":0`)
+}
+
+func TestAffiliateQuotaConcurrentOperationsAndRollback(t *testing.T) {
+	db := setupManageUserTestDB(t)
+	if common.UsingMainDatabase(common.DatabaseTypeSQLite) {
+		require.NoError(t, db.Exec("PRAGMA journal_mode=WAL").Error)
+	}
+	require.NoError(t, db.AutoMigrate(&model.AffiliateRewardRecord{}))
+	oldUnit := common.QuotaPerUnit
+	common.QuotaPerUnit = 1
+	t.Cleanup(func() { common.QuotaPerUnit = oldUnit })
+	user := model.User{Username: "member", AffCode: "member", AffQuota: 1000, AffHistoryQuota: 1300, AffFrozenQuota: 300}
+	require.NoError(t, db.Create(&user).Error)
+	change := func(action string, amount int) error {
+		if action == "transfer" {
+			account := model.User{Id: user.Id}
+			return account.TransferAffQuotaToQuota(amount)
+		}
+		_, err := model.OperateAffiliateQuota(user.Id, 9999, common.RoleAdminUser, action, amount, "review")
+		return err
+	}
+	for _, action := range []string{"deduct", "transfer", "freeze"} {
+		require.Error(t, change(action, 1100))
+	}
+	start := make(chan struct{})
+	results := make(chan error, 3)
+	for _, action := range []string{"deduct", "transfer", "freeze"} {
+		go func() { <-start; results <- change(action, 800) }()
+	}
+	close(start)
+	successes := 0
+	for range 3 {
+		if <-results == nil {
+			successes++
+		}
+	}
+	require.Equal(t, 1, successes)
+	records, total, err := model.GetUserAffiliateRewardRecords(user.Id, 0, 10)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, total)
+	require.Len(t, records, 1)
+	record := records[0]
+	assert.Equal(t, 1000, record.AvailableBefore)
+	assert.Equal(t, 200, record.AvailableAfter)
+	assert.Equal(t, 300, record.FrozenBefore)
+	expectedFrozen, expectedWallet := 300, 0
+	switch record.Action {
+	case "freeze":
+		expectedFrozen = 1100
+	case "transfer":
+		expectedWallet = 800
+	case "deduct":
+	default:
+		t.Fatalf("unexpected action %q", record.Action)
+	}
+	assert.Equal(t, expectedFrozen, record.FrozenAfter)
+	// The fixture owns this database. Make the ledger unavailable after a
+	// successful operation and verify that neither balance update can commit.
+	require.NoError(t, db.Migrator().RenameTable("affiliate_reward_records", "offline_affiliate_records"))
+	require.Error(t, change("freeze", 100))
+	require.Error(t, change("transfer", 100))
+	var got model.User
+	require.NoError(t, db.First(&got, user.Id).Error)
+	assert.Equal(t, 200, got.AffQuota)
+	assert.Equal(t, expectedWallet, got.Quota)
+	assert.Equal(t, expectedFrozen, got.AffFrozenQuota)
+	assert.Equal(t, 1300, got.AffHistoryQuota)
+}
+
 func TestManageUserQuotaMiddlewareKeepsOneOperationPerRequest(t *testing.T) {
 	db := setupManageUserTestDB(t)
 	pat := "quota-middleware-test-token"

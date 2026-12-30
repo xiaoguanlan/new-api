@@ -27,6 +27,7 @@ import { formatQuota } from '@/lib/format'
 interface ReferralTransferCardProps {
   availableQuota: number
   historyQuota: number
+  frozenQuota?: number
   invitedCount: number
   loading?: boolean
   complianceConfirmed: boolean
@@ -37,6 +38,7 @@ interface ReferralTransferCardProps {
 export function ReferralTransferCard(props: ReferralTransferCardProps) {
   const { t } = useTranslation()
   const hasRewards = props.availableQuota > 0
+  const frozenQuota = props.frozenQuota ?? 0
 
   return (
     <TitledCard
@@ -58,13 +60,21 @@ export function ReferralTransferCard(props: ReferralTransferCardProps) {
         </div>
       ) : (
         <div className='space-y-4'>
-          <div className='grid gap-3 sm:grid-cols-3'>
+          <div className='grid gap-3 sm:grid-cols-4'>
             <div>
               <div className='text-muted-foreground text-xs'>
                 {t('Available Rewards')}
               </div>
               <div className='mt-1 font-mono text-xl font-semibold tabular-nums'>
                 {formatQuota(props.availableQuota)}
+              </div>
+            </div>
+            <div>
+              <div className='text-muted-foreground text-xs'>
+                {t('Frozen Rewards')}
+              </div>
+              <div className='mt-1 font-mono text-xl font-semibold tabular-nums'>
+                {formatQuota(frozenQuota)}
               </div>
             </div>
             <div>
@@ -98,6 +108,13 @@ export function ReferralTransferCard(props: ReferralTransferCardProps) {
                 {t('No transferable rewards')}
               </span>
             )}
+            {frozenQuota > 0 ? (
+              <span className='text-muted-foreground text-xs'>
+                {t(
+                  'Frozen rewards cannot be transferred until they are unfrozen.'
+                )}
+              </span>
+            ) : null}
             {!props.complianceConfirmed ? (
               <span className='text-muted-foreground text-xs'>
                 {t(

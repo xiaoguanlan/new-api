@@ -32,6 +32,8 @@ import type {
   ManageUserAction,
   ManageUserQuotaPayload,
   ApiResponse,
+  AffiliateQuotaOperationPayload,
+  AffiliateRewardRecord,
 } from './types'
 
 // A step-up proof is single-use, so the request carrying it must never be
@@ -169,6 +171,25 @@ export async function adjustUserQuota(
   payload: ManageUserQuotaPayload
 ): Promise<ApiResponse<Partial<User>>> {
   const res = await api.post('/api/user/manage', payload)
+  return res.data
+}
+
+export async function operateAffiliateQuota(
+  userId: number,
+  payload: AffiliateQuotaOperationPayload
+): Promise<ApiResponse<{ aff_quota: number; aff_frozen_quota: number }>> {
+  const res = await api.post(`/api/user/${userId}/aff-quota/operate`, payload)
+  return res.data
+}
+
+export async function getAdminAffiliateRecords(
+  userId: number,
+  page = 1,
+  pageSize = 20
+): Promise<ApiResponse<{ items: AffiliateRewardRecord[]; total: number }>> {
+  const res = await api.get(`/api/user/${userId}/aff/records`, {
+    params: { p: page, page_size: pageSize },
+  })
   return res.data
 }
 

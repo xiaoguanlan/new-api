@@ -44,11 +44,20 @@ function Fixture() {
             QuotaForNewUser: 0,
             QuotaForInviter: 0,
             QuotaForInvitee: 0,
+            QuotaForSecondLevelInviter: 0,
+            SecondLevelInviteRewardEnabled: false,
             TopUpLink: '',
             quota_setting: {
               enable_free_model_pre_consume: true,
               trust_quota_usd: 10,
               pre_consume_multiplier: 1,
+              recharge_commission_enabled: false,
+              recharge_commission_start_time: 0,
+              recharge_commission_end_time: 0,
+              recharge_commission_inviter_rate: 0,
+              recharge_commission_invitee_rate: 0,
+              recharge_commission_second_level_enabled: false,
+              recharge_commission_second_level_rate: 0,
             },
           }}
         />

@@ -163,6 +163,57 @@ func TestRecordInviteRewardsCreditsEnabledSecondLevel(t *testing.T) {
 	assert.Equal(t, int64(1234), record.Quota)
 }
 
+func TestOperateAffiliateQuotaFreezesUnfreezesAndDeductsTransferableBalance(t *testing.T) {
+	truncateTables(t)
+	user := User{Username: "affiliate-operation-user", Password: "x", AffCode: "affiliate-operation"}
+	require.NoError(t, DB.Create(&user).Error)
+	require.NoError(t, DB.Model(&User{}).Where("id = ?", user.Id).Updates(map[string]any{"aff_quota": 1000, "aff_history": 1000}).Error)
+
+	updated, err := OperateAffiliateQuota(user.Id, user.Id+1, common.RoleRootUser, AffiliateRewardActionFreeze, 400, "review")
+	require.NoError(t, err)
+	assert.Equal(t, 600, updated.AffQuota)
+	assert.Equal(t, 400, updated.AffFrozenQuota)
+	updated, err = OperateAffiliateQuota(user.Id, user.Id+1, common.RoleRootUser, AffiliateRewardActionUnfreeze, 100, "review complete")
+	require.NoError(t, err)
+	assert.Equal(t, 700, updated.AffQuota)
+	assert.Equal(t, 300, updated.AffFrozenQuota)
+	updated, err = OperateAffiliateQuota(user.Id, user.Id+1, common.RoleRootUser, AffiliateRewardActionDeduct, 200, "invalid reward")
+	require.NoError(t, err)
+	assert.Equal(t, 500, updated.AffQuota)
+	assert.Equal(t, 300, updated.AffFrozenQuota)
+
+	var records []AffiliateRewardRecord
+	require.NoError(t, DB.Where("user_id = ?", user.Id).Order("id asc").Find(&records).Error)
+	require.Len(t, records, 3)
+	assert.Equal(t, AffiliateRewardActionFreeze, records[0].Action)
+	assert.Equal(t, AffiliateRewardActionUnfreeze, records[1].Action)
+	assert.Equal(t, AffiliateRewardActionDeduct, records[2].Action)
+}
+
+func TestTransferAffiliateQuotaRecordsOperationAndLeavesFrozenQuota(t *testing.T) {
+	truncateTables(t)
+	oldQPU := common.QuotaPerUnit
+	common.QuotaPerUnit = 1
+	t.Cleanup(func() { common.QuotaPerUnit = oldQPU })
+	user := User{Username: "affiliate-transfer-user", Password: "x", AffCode: "affiliate-transfer"}
+	require.NoError(t, DB.Create(&user).Error)
+	require.NoError(t, DB.Model(&User{}).Where("id = ?", user.Id).Updates(map[string]any{"aff_quota": 1000, "aff_frozen_quota": 200}).Error)
+
+	require.NoError(t, user.TransferAffQuotaToQuota(500))
+	var got User
+	require.NoError(t, DB.First(&got, user.Id).Error)
+	assert.Equal(t, 500, got.AffQuota)
+	assert.Equal(t, 200, got.AffFrozenQuota)
+	assert.Equal(t, 500, got.Quota)
+	var record AffiliateRewardRecord
+	require.NoError(t, DB.Where("user_id = ? AND action = ?", user.Id, AffiliateRewardActionTransfer).First(&record).Error)
+	assert.Equal(t, int64(500), record.Quota)
+	assert.Equal(t, 1000, record.AvailableBefore)
+	assert.Equal(t, 500, record.AvailableAfter)
+	assert.Equal(t, 200, record.FrozenBefore)
+	assert.Equal(t, 200, record.FrozenAfter)
+}
+
 func TestTopUpCompletionGrantsRechargeCommissionForEpay(t *testing.T) {
 	truncateTables(t)
 	resetCommissionSettingForTest(t)

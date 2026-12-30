@@ -17,14 +17,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery } from '@tanstack/react-query'
+
+import { getTopupInfo } from '@/features/wallet/api'
+import type { TopupInfo } from '@/features/wallet/types'
 import { getSelf } from '@/lib/api'
 import {
   createServerError,
   requireServerSuccess,
 } from '@/lib/server-error-message'
-
-import { getTopupInfo } from '@/features/wallet/api'
-import type { TopupInfo } from '@/features/wallet/types'
 
 export interface ReferralSelfData {
   id: number
@@ -35,6 +35,7 @@ export interface ReferralSelfData {
   aff_count?: number
   aff_quota?: number
   aff_history_quota?: number
+  aff_frozen_quota?: number
   aff_commission_enabled?: boolean | null
   aff_commission_enrolled_at?: number
 }

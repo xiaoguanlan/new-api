@@ -97,6 +97,7 @@ import {
   transformUserToFormDefaults,
 } from '../lib'
 import type { User } from '../types'
+import { AffiliateQuotaDialog } from './affiliate-quota-dialog'
 import { UserQuotaDialog } from './user-quota-dialog'
 import { useUsers } from './users-provider'
 
@@ -117,6 +118,9 @@ export function UsersMutateDrawer({
   const currentUser = useAuthStore((s) => s.auth.user)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [quotaDialogOpen, setQuotaDialogOpen] = useState(false)
+  const [affiliateQuotaDialogOpen, setAffiliateQuotaDialogOpen] =
+    useState(false)
+  const [loadedUser, setLoadedUser] = useState<User | null>(null)
   // Matrix as loaded from the server; an unchanged matrix is not resubmitted so
   // routine edits of an administrator do not require step-up verification.
   const loadedPermissions = useRef<AdminPermissionMatrix | undefined>(undefined)
@@ -149,6 +153,7 @@ export function UsersMutateDrawer({
       getUser(currentRow.id)
         .then((result) => {
           if (result.success && result.data) {
+            setLoadedUser(result.data)
             loadedPermissions.current = result.data.admin_permissions
             form.reset(transformUserToFormDefaults(result.data))
           } else {
@@ -159,6 +164,7 @@ export function UsersMutateDrawer({
     } else if (open && !isUpdate) {
       // For create, reset to defaults
       form.reset(USER_FORM_DEFAULT_VALUES)
+      setLoadedUser(null)
     }
   }, [open, isUpdate, currentRow, form, t])
 
@@ -264,6 +270,7 @@ export function UsersMutateDrawer({
     try {
       const result = requireServerSuccess(await getUser(currentRow.id))
       if (result.success && result.data) {
+        setLoadedUser(result.data)
         loadedPermissions.current = result.data.admin_permissions
         form.reset(transformUserToFormDefaults(result.data))
       }
@@ -415,6 +422,48 @@ export function UsersMutateDrawer({
               {isUpdate && (
                 <SideDrawerSection>
                   <h3 className='text-sm font-medium'>{t('Group & Quota')}</h3>
+
+                  {loadedUser && loadedUser.id === currentRow?.id ? (
+                    <div className='space-y-2 rounded-lg border p-3'>
+                      <div className='flex items-center justify-between gap-2'>
+                        <h4 className='text-sm font-medium'>
+                          {t('Invitation and rewards')}
+                        </h4>
+                        <Button
+                          type='button'
+                          variant='outline'
+                          size='sm'
+                          onClick={() => setAffiliateQuotaDialogOpen(true)}
+                        >
+                          {t('Manage affiliate quota')}
+                        </Button>
+                      </div>
+                      <div className='text-muted-foreground grid grid-cols-2 gap-1 text-xs'>
+                        <span>
+                          {t('Inviter')}:{' '}
+                          {loadedUser.inviter_display_name ||
+                            loadedUser.inviter_username ||
+                            loadedUser.inviter_id ||
+                            '—'}
+                        </span>
+                        <span>
+                          {t('Invited Users')}: {loadedUser.aff_count ?? 0}
+                        </span>
+                        <span>
+                          {t('Total rewards')}:{' '}
+                          {formatQuota(loadedUser.aff_history_quota ?? 0)}
+                        </span>
+                        <span>
+                          {t('Transferable rewards')}:{' '}
+                          {formatQuota(loadedUser.aff_quota ?? 0)}
+                        </span>
+                        <span>
+                          {t('Frozen rewards')}:{' '}
+                          {formatQuota(loadedUser.aff_frozen_quota ?? 0)}
+                        </span>
+                      </div>
+                    </div>
+                  ) : null}
 
                   <FormField
                     control={form.control}
@@ -617,6 +666,18 @@ export function UsersMutateDrawer({
           </SheetFooter>
         </SheetContent>
       </Sheet>
+      {open &&
+      affiliateQuotaDialogOpen &&
+      loadedUser &&
+      loadedUser.id === currentRow?.id ? (
+        <AffiliateQuotaDialog
+          key={loadedUser.id}
+          open={affiliateQuotaDialogOpen}
+          onOpenChange={setAffiliateQuotaDialogOpen}
+          user={loadedUser}
+          onSuccess={refreshUserData}
+        />
+      ) : null}
 
       {/* Adjust Quota Dialog */}
       {currentRow && (

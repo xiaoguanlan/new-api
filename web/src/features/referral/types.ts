@@ -45,14 +45,21 @@ export interface AffiliateRewardRecord {
   id: number
   user_id: number
   counterparty_user_id: number
-  type: 'invite_register' | 'recharge_commission'
-  role: 'inviter' | 'invitee' | 'inviter_l2'
+  type: 'invite_register' | 'recharge_commission' | 'quota_operation'
+  role: 'inviter' | 'invitee' | 'inviter_l2' | 'owner'
   source: string
   source_id: string
   base_money: number
   base_quota: number
   rate: number
   quota: number
+  action?: 'reward' | 'transfer' | 'freeze' | 'unfreeze' | 'deduct'
+  operator_user_id?: number
+  reason?: string
+  available_before?: number
+  available_after?: number
+  frozen_before?: number
+  frozen_after?: number
   created_at: number
 }
 
