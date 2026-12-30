@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
@@ -125,6 +126,7 @@ func PutTaskPluginSettings(c *gin.Context) {
 		common.ApiErrorMsg(c, "task plugin not found")
 		return
 	}
+	model.InvalidatePricingCache()
 	logger.LogDebug(c, "task_plugin subsystem=settings event=saved plugin=%q configured=%t", key, !request.Reset)
 	common.ApiSuccess(c, newTaskPluginSettingsView(plugin))
 }
@@ -150,6 +152,19 @@ func FetchTaskPluginUpstreamModels(c *gin.Context) {
 	}
 	if channel.Type != 60 && channel.Type != 61 {
 		common.ApiErrorMsg(c, "channel is not a task plugin channel")
+		return
+	}
+	if !slices.Contains(channel.GetSetting().TaskPluginBindings(), c.Param("key")) {
+		common.ApiErrorMsg(c, "channel is not bound to this task plugin")
+		return
+	}
+	if c.Param("key") == "meaicc" {
+		catalog, err := fetchMeaiccModelCatalog(c.Request.Context(), channel)
+		if err != nil {
+			common.ApiErrorT(c, "Failed to fetch models: {{error}}", map[string]any{"error": err.Error()})
+			return
+		}
+		common.ApiSuccess(c, catalog)
 		return
 	}
 	models, err := fetchChannelUpstreamModelIDs(channel)

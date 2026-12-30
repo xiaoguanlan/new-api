@@ -362,3 +362,34 @@ func TestSharedEndpointRebindsToBoundNewAPIExtension(t *testing.T) {
 	assert.Equal(t, "alpha", c.GetString("task_plugin_key"), "the first bound candidate executes regardless of the earlier pin")
 	assert.Equal(t, "alpha", c.MustGet(jsplugin.ContextKeyPinnedEndpoint).(jsplugin.PinnedEndpoint).Plugin.Meta.Key)
 }
+
+func TestRetiredPluginModelCannotFallBackThroughNewAPIChannel(t *testing.T) {
+	require.NoError(t, i18n.Init())
+	registry := jsplugin.NewRegistry()
+	source := strings.Replace(distributorEndpointPluginSource("retired-provider", 0), "channelTypes: [0],", "", 1)
+	source = strings.Replace(source, "export const meta = {", `export const meta = {modelResolutions: {"task-model": [{resolution: "720p", description: "Retired instructions", enabled: false}]},`, 1)
+	plugin, err := registry.Register(source, jsplugin.Options{})
+	require.NoError(t, err)
+	// A reasoning-suffixed address routes to its base model, so the retired entry
+	// must apply to `task-model@thinking:true` and to an alias mapped through the base
+	// name as well.
+	for _, name := range []string{
+		"task-model",
+		"friendly-alias",
+		"task-model@thinking:true",
+		"friendly-alias@thinking:true",
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+			ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/videos", nil)
+			ctx.Request.Header.Set("Accept-Language", "en")
+			ctx.Set(jsplugin.ContextKeyPinnedPlugin, jsplugin.PinnedPlugin{Generation: registry.Generation(), Plugin: plugin})
+			channel := &model.Channel{Type: constant.ChannelTypeNewAPI, ModelMapping: common.GetPointer(`{"friendly-alias":"task-model"}`)}
+			channel.SetSetting(dto.ChannelSettings{TaskExtendPluginKeys: []string{"retired-provider"}})
+			apiErr := SetupContextForSelectedChannel(ctx, channel, name)
+			require.NotNil(t, apiErr)
+			assert.Equal(t, http.StatusBadRequest, apiErr.StatusCode)
+			assert.Contains(t, apiErr.Error(), "disabled")
+		})
+	}
+}

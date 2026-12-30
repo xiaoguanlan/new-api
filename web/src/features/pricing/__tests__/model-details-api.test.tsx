@@ -107,3 +107,28 @@ it('builds a /v1/videos sample from the declared parameters', () => {
   expect(code).not.toContain('/v1/chat/completions')
   expect(code).not.toContain('messages')
 })
+
+it('keeps disabled resolutions and their parameter instructions visible', () => {
+  const model = {
+    ...taskModel(),
+    model_resolutions: [
+      {
+        plugin_key: 'meaicc',
+        plugin_name: 'Meaicc',
+        resolution: '720p',
+        description: 'First frame supported',
+        enabled: true,
+      },
+      {
+        plugin_key: 'meaicc',
+        plugin_name: 'Meaicc',
+        resolution: '1080p',
+        description: 'First and last frames',
+        enabled: false,
+      },
+    ],
+  }
+  render(<ModelDetailsApi model={model} endpointMap={{}} />)
+  expect(screen.getByText('First and last frames')).toBeVisible()
+  expect(screen.getByText('Disabled')).toBeVisible()
+})

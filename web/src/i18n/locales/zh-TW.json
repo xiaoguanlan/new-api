@@ -7503,5 +7503,14 @@
     "Invitation and rewards": "Invitation and rewards",
     "Manage affiliate quota": "Manage affiliate quota",
     "Affiliate Quota": "Affiliate Quota"
-  }
+  },
+  "Parameter instructions": "參數說明",
+  "Model list": "模型列表",
+  "Not provided": "未提供",
+  "Search or enter an upstream model": "搜尋或輸入上游模型",
+  "Model name and description disagree on resolution. Please confirm it manually.": "模型名稱與說明中的解析度不一致，請手動確認",
+  "Resolution inferred from the model name; verify before saving.": "解析度根據模型名稱推斷，請在儲存前核對",
+  "Upstream parameter instructions could not be fetched; you can enter them manually.": "無法取得上游參數說明，可手動填寫",
+  "Use upstream parameter instructions": "使用上游參數說明",
+  "channel is not bound to this task plugin": "渠道未綁定此任務外掛"
 }

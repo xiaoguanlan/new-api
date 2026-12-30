@@ -169,3 +169,72 @@ func TestTaskPluginSettingsOptionIsNotListed(t *testing.T) {
 		assert.NotEqual(t, setting.TaskPluginSettingsKey, option.Key)
 	}
 }
+
+func TestMeaiccCatalogUsesActualDescriptionsAndFlagsResolutionConflict(t *testing.T) {
+	rows, err := parseMeaiccModelDetails([]string{"cc-sd2.5-1080", "w3-p-c1", "vendor-768", "missing"}, []byte(`{"success":true,"data":[
+    {"model_name":"cc-sd2.5-1080","description":"首尾帧 / 5-30s / 720p","model_price":0.3},
+    {"model_name":"w3-p-c1","description":"10图 / 5视频 / 5音频 / 1080p / 5-30s"},
+    {"model_name":"not-callable","description":"4k"}
+  ]}`))
+	require.NoError(t, err)
+	require.Len(t, rows, 4)
+	assert.Equal(t, "首尾帧 / 5-30s / 720p", rows[0].Description)
+	assert.True(t, rows[0].ResolutionConflict)
+	assert.Equal(t, []string{"1080p"}, rows[1].Resolutions)
+	assert.Equal(t, "description", rows[1].ResolutionSource)
+	assert.Equal(t, []string{"768p"}, rows[2].Resolutions)
+	assert.Equal(t, "model_name", rows[2].ResolutionSource)
+	assert.Empty(t, rows[3].Resolutions)
+	encoded, err := common.Marshal(rows)
+	require.NoError(t, err)
+	assert.NotContains(t, string(encoded), "model_price")
+	assert.NotContains(t, string(encoded), "not-callable")
+}
+
+func TestMeaiccCatalogReadsLiveModelsAndPreservesManualFallback(t *testing.T) {
+	for _, pricingStatus := range []int{http.StatusOK, http.StatusForbidden} {
+		t.Run(http.StatusText(pricingStatus), func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				assert.Equal(t, "Bearer catalog-test-key", r.Header.Get("Authorization"))
+				w.Header().Set("Content-Type", "application/json")
+				switch r.URL.Path {
+				case "/v1/models":
+					_, err := w.Write([]byte(`{"data":[{"id":"cc-sd2.5-720"}]}`))
+					assert.NoError(t, err)
+				case "/api/pricing":
+					w.WriteHeader(pricingStatus)
+					_, err := w.Write([]byte(`{"success":true,"data":[{"model_name":"cc-sd2.5-720","description":"5-30s / 720p"}]}`))
+					assert.NoError(t, err)
+				default:
+					t.Errorf("unexpected path %s", r.URL.Path)
+				}
+			}))
+			defer server.Close()
+			channel := &model.Channel{Type: 61, Key: "catalog-test-key", BaseURL: common.GetPointer(server.URL)}
+			catalog, err := fetchMeaiccModelCatalog(t.Context(), channel)
+			require.NoError(t, err)
+			assert.Equal(t, []string{"cc-sd2.5-720"}, catalog.Models)
+			if pricingStatus == http.StatusOK {
+				require.Len(t, catalog.ModelDetails, 1)
+				assert.Equal(t, "5-30s / 720p", catalog.ModelDetails[0].Description)
+				assert.Empty(t, catalog.MetadataWarning)
+			} else {
+				assert.NotEmpty(t, catalog.MetadataWarning)
+				assert.NotContains(t, catalog.MetadataWarning, "catalog-test-key")
+			}
+		})
+	}
+}
+
+func TestPluginResolutionDescriptionsFollowUsableGroups(t *testing.T) {
+	cached := []model.Pricing{{ModelName: "shared-family", EnableGroup: []string{"default", "vip"}, ModelResolutions: []model.PricingModelResolution{
+		{PluginKey: "public-provider", EnableGroups: []string{"default"}, ModelResolution: jsplugin.ModelResolution{Resolution: "720p", Description: "Visible retired option", Enabled: false}},
+		{PluginKey: "vip-provider", EnableGroups: []string{"vip"}, ModelResolution: jsplugin.ModelResolution{Resolution: "1080p", Description: "Private provider instructions", Enabled: true}},
+	}}}
+	visible := filterPricingByUsableGroups(cached, map[string]string{"default": "Default"})
+	require.Len(t, visible, 1)
+	require.Len(t, visible[0].ModelResolutions, 1)
+	assert.Equal(t, "Visible retired option", visible[0].ModelResolutions[0].Description)
+	assert.False(t, visible[0].ModelResolutions[0].Enabled)
+	assert.Len(t, cached[0].ModelResolutions, 2, "filtering one user must not mutate the shared pricing cache")
+}

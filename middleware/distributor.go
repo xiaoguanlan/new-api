@@ -21,6 +21,7 @@ import (
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
+	hostreasoning "github.com/QuantumNous/new-api/setting/reasoning"
 
 	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
@@ -571,6 +572,53 @@ func SetupContextForSelectedChannel(c *gin.Context, channel *model.Channel, mode
 			types.ErrorCodeGetChannelFailed,
 			types.ErrOptionWithSkipRetry(),
 		)
+	}
+	// A retired model must not fall back to ordinary forwarding through a
+	// New API channel after its last callable plugin resolution is removed.
+	if c.Request != nil && c.Request.Method == http.MethodPost &&
+		(channel.Type == constant.ChannelTypeTaskPlugin || channel.Type == constant.ChannelTypeNewAPI) {
+		generation := jsplugin.DefaultRegistry.Generation()
+		if value, exists := c.Get(jsplugin.ContextKeyPinnedPlugin); exists {
+			if pinned, ok := value.(jsplugin.PinnedPlugin); ok && pinned.Generation != nil {
+				generation = pinned.Generation
+			}
+		}
+		var mapping map[string]string
+		_ = common.UnmarshalJsonStr(channel.GetModelMapping(), &mapping)
+		seen := make(map[string]bool)
+		for name := modelName; name != "" && !seen[name]; {
+			seen[name] = true
+			known, enabled := false, false
+			for _, key := range channel.GetSetting().TaskPluginBindings() {
+				if expectedPlugin != "" && key != expectedPlugin {
+					continue
+				}
+				plugin, ok := generation.Get(key)
+				if !ok {
+					continue
+				}
+				// A reasoning or legacy suffix address (`task-model@thinking`)
+				// routes to the base model, so its retired entry applies too.
+				for _, candidate := range []string{name, hostreasoning.BaseModelName(name)} {
+					for _, option := range plugin.Meta.ResolutionsForModel(candidate) {
+						known = true
+						enabled = enabled || option.Enabled
+					}
+				}
+			}
+			if known && !enabled {
+				return types.NewErrorWithStatusCode(errors.New(i18n.T(c, i18n.MsgDistributorModelDisabled)), types.ErrorCodeInvalidRequest, http.StatusBadRequest, types.ErrOptionWithSkipRetry())
+			}
+			// Follow the same mapping chain ModelMappedHelper applies: an exact
+			// entry first, then the one for the suffix-stripped base name.
+			next := mapping[name]
+			if next == "" {
+				if base := hostreasoning.BaseModelName(name); base != name {
+					next = mapping[base]
+				}
+			}
+			name = next
+		}
 	}
 	if candidate, matched := pinnedEndpointCandidateForChannel(c, channel, expectedPlugin); matched {
 		if value, exists := c.Get(jsplugin.ContextKeyPinnedEndpoint); exists {

@@ -39,6 +39,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { Textarea } from '@/components/ui/textarea'
 import { getChannels } from '@/features/channels/api'
 import { parseChannelSettings } from '@/features/channels/lib/channel-utils'
 import { handleServerError } from '@/lib/handle-server-error'
@@ -53,6 +54,7 @@ import {
 import type {
   TaskPluginSettingsField,
   TaskPluginSettingsView,
+  TaskPluginUpstreamModel,
 } from '../types'
 
 type TaskPluginSettingsPanelProps = {
@@ -67,10 +69,12 @@ type ModelEntry = {
   name: string
   upstream: string
   resolution: string
+  description?: string
   enabled: boolean
 }
 
 type TierEntry = {
+  description?: string
   id: number
   resolution: string
   upstream: string
@@ -109,6 +113,7 @@ function readModels(value: unknown): ModelEntry[] {
       name: String(item.name ?? ''),
       upstream: String(item.upstream ?? ''),
       resolution: String(item.resolution ?? ''),
+      description: String(item.description ?? ''),
       enabled: item.enabled !== false,
     })
   }
@@ -128,6 +133,7 @@ function readFamilies(value: unknown): FamilyEntry[] {
       tiers.push({
         id: nextRowId(),
         resolution: String(tier.resolution ?? ''),
+        description: String(tier.description ?? ''),
         upstream: String(tier.upstream ?? ''),
         enabled: tier.enabled !== false,
       })
@@ -153,6 +159,9 @@ function toModels(entries: ModelEntry[]): Record<string, unknown>[] {
       ...(entry.resolution.trim()
         ? { resolution: entry.resolution.trim() }
         : {}),
+      ...(entry.description?.trim()
+        ? { description: entry.description.trim() }
+        : {}),
       enabled: entry.enabled,
     }))
 }
@@ -162,8 +171,8 @@ function toFamilies(entries: FamilyEntry[]): Record<string, unknown>[] {
     .filter((entry) => entry.name.trim())
     .map((entry) => ({
       name: entry.name.trim(),
-      ...(entry.defaultResolution.trim()
-        ? { defaultResolution: entry.defaultResolution.trim() }
+      ...(enabledDefaultResolution(entry).trim()
+        ? { defaultResolution: enabledDefaultResolution(entry).trim() }
         : {}),
       ...(typeof entry.minSeconds === 'number'
         ? { minSeconds: entry.minSeconds }
@@ -176,6 +185,9 @@ function toFamilies(entries: FamilyEntry[]): Record<string, unknown>[] {
         .map((tier) => ({
           resolution: tier.resolution.trim(),
           upstream: tier.upstream.trim(),
+          ...(tier.description?.trim()
+            ? { description: tier.description.trim() }
+            : {}),
           enabled: tier.enabled,
         })),
     }))
@@ -206,10 +218,7 @@ export function TaskPluginSettingsPanel(props: TaskPluginSettingsPanelProps) {
   }
   if (!settingsQuery.data) return <EmptyState />
   return (
-    <TaskPluginSettingsEditor
-      key={props.pluginKey}
-      view={settingsQuery.data}
-    />
+    <TaskPluginSettingsEditor key={props.pluginKey} view={settingsQuery.data} />
   )
 }
 
@@ -230,6 +239,7 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView }) {
     queryClient.invalidateQueries({ queryKey: ['task-plugin-settings'] })
     queryClient.invalidateQueries({ queryKey: ['task-plugin'] })
     queryClient.invalidateQueries({ queryKey: ['task-plugins'] })
+    queryClient.invalidateQueries({ queryKey: ['pricing'] })
   }
 
   const saveMutation = useMutation({
@@ -286,21 +296,28 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView }) {
   })
   // Only channels bound to this plugin can read its upstream catalogue; the
   // binding lives in the channel setting JSON.
-  const channels = (channelsQuery.data?.data?.items ?? []).filter((channel) =>
-    parseChannelSettings(channel.setting)?.task_plugin_key ===
-      props.view.plugin_key ||
-    (parseChannelSettings(channel.setting)?.task_extend_plugin_keys ?? []).includes(
-      props.view.plugin_key
-    )
+  const channels = (channelsQuery.data?.data?.items ?? []).filter(
+    (channel) =>
+      parseChannelSettings(channel.setting)?.task_plugin_key ===
+        props.view.plugin_key ||
+      (
+        parseChannelSettings(channel.setting)?.task_extend_plugin_keys ?? []
+      ).includes(props.view.plugin_key)
   )
   const [syncChannel, setSyncChannel] = useState('')
   const [syncModels, setSyncModels] = useState<string[]>([])
+  const [syncDetails, setSyncDetails] = useState<TaskPluginUpstreamModel[]>([])
+  const [metadataWarning, setMetadataWarning] = useState('')
   const syncMutation = useMutation({
     mutationFn: (channelId: number) =>
       fetchTaskPluginUpstreamModels(props.view.plugin_key, channelId),
-    onSuccess: (models) => {
-      setSyncModels(models)
-      toast.success(t('Fetched {{count}} upstream models', { count: models.length }))
+    onSuccess: (catalog) => {
+      setSyncModels(catalog.models)
+      setSyncDetails(catalog.model_details ?? [])
+      setMetadataWarning(catalog.metadata_warning ?? '')
+      toast.success(
+        t('Fetched {{count}} upstream models', { count: catalog.models.length })
+      )
     },
     onError: (error) => handleServerError(error),
   })
@@ -337,6 +354,7 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView }) {
         upstream,
         resolution: '',
         enabled: true,
+        ...upstreamMetadata(syncDetails.find((item) => item.id === upstream)),
       }))
     if (additions.length === 0) {
       toast.info(t('All fetched models are already configured'))
@@ -362,6 +380,7 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView }) {
           upstream,
           resolution: '',
           enabled: true,
+          ...upstreamMetadata(syncDetails.find((item) => item.id === upstream)),
         },
       ]
     })
@@ -376,6 +395,99 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView }) {
           })}
         </div>
       )}
+
+      <section
+        className='space-y-3 rounded-lg border p-3'
+        aria-label={t('Sync upstream models')}
+      >
+        <div>
+          <h3 className='text-sm font-medium'>{t('Sync upstream models')}</h3>
+          <p className='text-muted-foreground text-xs'>
+            {t(
+              'Reads the model list a bound channel currently advertises, so new upstream names can be added above.'
+            )}
+          </p>
+        </div>
+        <div className='flex flex-wrap items-end gap-2'>
+          <div className='min-w-56 flex-1 space-y-1'>
+            <Label>{t('Channel')}</Label>
+            <Combobox
+              options={channels.map((channel) => ({
+                value: String(channel.id),
+                label: channel.name,
+              }))}
+              value={syncChannel}
+              disabled={syncMutation.isPending}
+              onValueChange={(value) => {
+                setSyncChannel(value ?? '')
+                setSyncModels([])
+                setSyncDetails([])
+                setMetadataWarning('')
+              }}
+              placeholder={t('Select a bound channel')}
+              aria-label={t('Channel')}
+            />
+          </div>
+          <Button
+            type='button'
+            variant='outline'
+            size='sm'
+            disabled={!syncChannel || syncMutation.isPending}
+            onClick={() => syncMutation.mutate(Number(syncChannel))}
+          >
+            <RefreshCw aria-hidden='true' />
+            {t('Fetch')}
+          </Button>
+        </div>
+        {metadataWarning && (
+          <p role='status' className='text-muted-foreground text-sm'>
+            {t(metadataWarning)}
+          </p>
+        )}
+        {syncModels.length > 0 && (
+          <div className='space-y-2'>
+            <div className='flex flex-wrap items-center gap-2'>
+              <Button
+                type='button'
+                variant='outline'
+                size='sm'
+                disabled={
+                  applySyncMutation.isPending ||
+                  saveMutation.isPending ||
+                  resetMutation.isPending
+                }
+                onClick={applySyncedModels}
+              >
+                <Plus aria-hidden='true' />
+                {t('Configure all fetched models')}
+              </Button>
+              <span className='text-muted-foreground text-xs'>
+                {t('Adds every fetched model row and saves the settings.')}
+              </span>
+            </div>
+            <div className='flex flex-wrap gap-2'>
+              {syncModels.map((model) => (
+                <span
+                  key={model}
+                  className='flex items-center gap-1 rounded-md border px-2 py-1 text-xs'
+                >
+                  <span className='max-w-64 truncate font-mono'>{model}</span>
+                  <CopyButton value={model} className='size-6' />
+                  <Button
+                    type='button'
+                    variant='ghost'
+                    size='sm'
+                    className='h-6 px-1'
+                    onClick={() => addSyncedModel(model)}
+                  >
+                    <Plus aria-hidden='true' />
+                  </Button>
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+      </section>
 
       <section className='space-y-3' aria-label={t('Standalone models')}>
         <div className='flex flex-wrap items-center justify-between gap-2'>
@@ -417,6 +529,7 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView }) {
                 <TableHead>{t('Client model')}</TableHead>
                 <TableHead>{t('Upstream model')}</TableHead>
                 <TableHead>{t('Resolution')}</TableHead>
+                <TableHead>{t('Parameter instructions')}</TableHead>
                 <TableHead>{t('Enabled')}</TableHead>
                 <TableHead className='text-right'>{t('Actions')}</TableHead>
               </TableRow>
@@ -440,14 +553,31 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView }) {
                     />
                   </TableCell>
                   <TableCell>
-                    <Input
-                      aria-label={t('Upstream model')}
+                    <UpstreamModelField
+                      models={syncModels}
+                      details={syncDetails}
                       value={entry.upstream}
-                      onChange={(event) =>
+                      onValueChange={(upstream, detail) =>
                         setModels((current) =>
                           current.map((item) =>
                             item.id === entry.id
-                              ? { ...item, upstream: event.target.value }
+                              ? {
+                                  ...item,
+                                  upstream,
+                                  name:
+                                    item.name ||
+                                    (syncModels.includes(upstream)
+                                      ? upstream
+                                      : ''),
+                                  resolution:
+                                    item.resolution ||
+                                    upstreamMetadata(detail).resolution ||
+                                    '',
+                                  description:
+                                    item.description ||
+                                    detail?.description ||
+                                    '',
+                                }
                               : item
                           )
                         )
@@ -463,6 +593,23 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView }) {
                           current.map((item) =>
                             item.id === entry.id
                               ? { ...item, resolution: event.target.value }
+                              : item
+                          )
+                        )
+                      }
+                    />
+                  </TableCell>
+                  <TableCell>
+                    <ParameterInstructionsField
+                      upstream={syncDetails.find(
+                        (item) => item.id === entry.upstream
+                      )}
+                      value={entry.description ?? ''}
+                      onValueChange={(description) =>
+                        setModels((current) =>
+                          current.map((item) =>
+                            item.id === entry.id
+                              ? { ...item, description }
                               : item
                           )
                         )
@@ -540,10 +687,7 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView }) {
         ) : (
           <div className='space-y-4'>
             {families.map((family) => (
-              <div
-                key={family.id}
-                className='space-y-3 rounded-lg border p-3'
-              >
+              <div key={family.id} className='space-y-3 rounded-lg border p-3'>
                 <div className='flex flex-wrap items-end gap-2'>
                   <div className='min-w-40 flex-1 space-y-1'>
                     <Label>{t('Family model')}</Label>
@@ -563,14 +707,23 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView }) {
                   </div>
                   <div className='min-w-40 flex-1 space-y-1'>
                     <Label>{t('Default resolution')}</Label>
-                    <Input
+                    <Combobox
                       aria-label={t('Default resolution')}
-                      value={family.defaultResolution}
-                      onChange={(event) =>
+                      options={family.tiers
+                        .filter((tier) => tier.enabled && tier.resolution)
+                        .map((tier) => ({
+                          value: tier.resolution,
+                          label: tier.resolution,
+                        }))}
+                      value={enabledDefaultResolution(family)}
+                      onValueChange={(value) =>
                         setFamilies((current) =>
                           current.map((item) =>
                             item.id === family.id
-                              ? { ...item, defaultResolution: event.target.value }
+                              ? {
+                                  ...item,
+                                  defaultResolution: value ?? '',
+                                }
                               : item
                           )
                         )
@@ -583,7 +736,11 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView }) {
                       type='number'
                       min={1}
                       aria-label={t('Min seconds')}
-                      value={family.minSeconds === undefined ? '' : String(family.minSeconds)}
+                      value={
+                        family.minSeconds === undefined
+                          ? ''
+                          : String(family.minSeconds)
+                      }
                       onChange={(event) => {
                         const value = event.target.value.trim()
                         const seconds = value === '' ? undefined : Number(value)
@@ -593,7 +750,8 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView }) {
                               ? {
                                   ...item,
                                   minSeconds:
-                                    seconds !== undefined && Number.isFinite(seconds)
+                                    seconds !== undefined &&
+                                    Number.isFinite(seconds)
                                       ? seconds
                                       : undefined,
                                 }
@@ -609,7 +767,11 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView }) {
                       type='number'
                       min={1}
                       aria-label={t('Max seconds')}
-                      value={family.maxSeconds === undefined ? '' : String(family.maxSeconds)}
+                      value={
+                        family.maxSeconds === undefined
+                          ? ''
+                          : String(family.maxSeconds)
+                      }
                       onChange={(event) => {
                         const value = event.target.value.trim()
                         const seconds = value === '' ? undefined : Number(value)
@@ -619,7 +781,8 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView }) {
                               ? {
                                   ...item,
                                   maxSeconds:
-                                    seconds !== undefined && Number.isFinite(seconds)
+                                    seconds !== undefined &&
+                                    Number.isFinite(seconds)
                                       ? seconds
                                       : undefined,
                                 }
@@ -648,8 +811,11 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView }) {
                     <TableRow>
                       <TableHead>{t('Resolution')}</TableHead>
                       <TableHead>{t('Upstream model')}</TableHead>
+                      <TableHead>{t('Parameter instructions')}</TableHead>
                       <TableHead>{t('Enabled')}</TableHead>
-                      <TableHead className='text-right'>{t('Actions')}</TableHead>
+                      <TableHead className='text-right'>
+                        {t('Actions')}
+                      </TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -681,10 +847,11 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView }) {
                           />
                         </TableCell>
                         <TableCell>
-                          <Input
-                            aria-label={t('Upstream model')}
+                          <UpstreamModelField
+                            models={syncModels}
+                            details={syncDetails}
                             value={tier.upstream}
-                            onChange={(event) =>
+                            onValueChange={(upstream, detail) =>
                               setFamilies((current) =>
                                 current.map((item) =>
                                   item.id === family.id
@@ -694,8 +861,41 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView }) {
                                           entry.id === tier.id
                                             ? {
                                                 ...entry,
-                                                upstream: event.target.value,
+                                                upstream,
+                                                resolution:
+                                                  entry.resolution ||
+                                                  upstreamMetadata(detail)
+                                                    .resolution ||
+                                                  '',
+                                                description:
+                                                  entry.description ||
+                                                  detail?.description ||
+                                                  '',
                                               }
+                                            : entry
+                                        ),
+                                      }
+                                    : item
+                                )
+                              )
+                            }
+                          />
+                        </TableCell>
+                        <TableCell>
+                          <ParameterInstructionsField
+                            upstream={syncDetails.find(
+                              (item) => item.id === tier.upstream
+                            )}
+                            value={tier.description ?? ''}
+                            onValueChange={(description) =>
+                              setFamilies((current) =>
+                                current.map((item) =>
+                                  item.id === family.id
+                                    ? {
+                                        ...item,
+                                        tiers: item.tiers.map((entry) =>
+                                          entry.id === tier.id
+                                            ? { ...entry, description }
                                             : entry
                                         ),
                                       }
@@ -719,7 +919,10 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView }) {
                                         ...item,
                                         tiers: item.tiers.map((entry) =>
                                           entry.id === tier.id
-                                            ? { ...entry, enabled: !entry.enabled }
+                                            ? {
+                                                ...entry,
+                                                enabled: !entry.enabled,
+                                              }
                                             : entry
                                         ),
                                       }
@@ -758,7 +961,7 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView }) {
                       </TableRow>
                     ))}
                     <TableRow>
-                      <TableCell colSpan={4}>
+                      <TableCell colSpan={5}>
                         <Button
                           type='button'
                           variant='ghost'
@@ -813,88 +1016,6 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView }) {
           ))}
         </section>
       )}
-
-      <section
-        className='space-y-3 rounded-lg border p-3'
-        aria-label={t('Sync upstream models')}
-      >
-        <div>
-          <h3 className='text-sm font-medium'>{t('Sync upstream models')}</h3>
-          <p className='text-muted-foreground text-xs'>
-            {t(
-              'Reads the model list a bound channel currently advertises, so new upstream names can be added above.'
-            )}
-          </p>
-        </div>
-        <div className='flex flex-wrap items-end gap-2'>
-          <div className='min-w-56 flex-1 space-y-1'>
-            <Label>{t('Channel')}</Label>
-            <Combobox
-              options={channels.map((channel) => ({
-                value: String(channel.id),
-                label: channel.name,
-              }))}
-              value={syncChannel}
-              onValueChange={(value) => setSyncChannel(value ?? '')}
-              placeholder={t('Select a bound channel')}
-              aria-label={t('Channel')}
-            />
-          </div>
-          <Button
-            type='button'
-            variant='outline'
-            size='sm'
-            disabled={!syncChannel || syncMutation.isPending}
-            onClick={() => syncMutation.mutate(Number(syncChannel))}
-          >
-            <RefreshCw aria-hidden='true' />
-            {t('Fetch')}
-          </Button>
-        </div>
-        {syncModels.length > 0 && (
-          <div className='space-y-2'>
-            <div className='flex flex-wrap items-center gap-2'>
-              <Button
-                type='button'
-                variant='outline'
-                size='sm'
-                disabled={
-                  applySyncMutation.isPending ||
-                  saveMutation.isPending ||
-                  resetMutation.isPending
-                }
-                onClick={applySyncedModels}
-              >
-                <Plus aria-hidden='true' />
-                {t('Configure all fetched models')}
-              </Button>
-              <span className='text-muted-foreground text-xs'>
-                {t('Adds every fetched model row and saves the settings.')}
-              </span>
-            </div>
-            <div className='flex flex-wrap gap-2'>
-              {syncModels.map((model) => (
-                <span
-                  key={model}
-                  className='flex items-center gap-1 rounded-md border px-2 py-1 text-xs'
-                >
-                  <span className='max-w-64 truncate font-mono'>{model}</span>
-                  <CopyButton value={model} className='size-6' />
-                  <Button
-                    type='button'
-                    variant='ghost'
-                    size='sm'
-                    className='h-6 px-1'
-                    onClick={() => addSyncedModel(model)}
-                  >
-                    <Plus aria-hidden='true' />
-                  </Button>
-                </span>
-              ))}
-            </div>
-          </div>
-        )}
-      </section>
 
       {props.view.derived_models && props.view.derived_models.length > 0 && (
         <section className='space-y-2' aria-label={t('Configured models')}>
@@ -1021,4 +1142,106 @@ function SettingsScalarField(props: {
       />
     </div>
   )
+}
+
+function upstreamMetadata(detail: TaskPluginUpstreamModel | undefined): {
+  resolution?: string
+  description?: string
+} {
+  if (!detail) return {}
+  const resolution =
+    !detail.resolution_conflict && detail.resolutions.length === 1
+      ? detail.resolutions[0]
+      : undefined
+  return {
+    ...(resolution ? { resolution } : {}),
+    ...(detail.description ? { description: detail.description } : {}),
+  }
+}
+
+function UpstreamModelField(props: {
+  models: string[]
+  details: TaskPluginUpstreamModel[]
+  value: string
+  onValueChange: (
+    value: string,
+    detail: TaskPluginUpstreamModel | undefined
+  ) => void
+}) {
+  const { t } = useTranslation()
+  const detail = props.details.find((item) => item.id === props.value)
+  return (
+    <div className='min-w-48 space-y-1'>
+      <Combobox
+        aria-label={t('Upstream model')}
+        allowCustomValue
+        options={props.models.map((id) => ({
+          value: id,
+          label: id,
+          description: props.details.find((item) => item.id === id)
+            ?.description,
+        }))}
+        value={props.value}
+        onValueChange={(value) =>
+          props.onValueChange(
+            value ?? '',
+            props.details.find((item) => item.id === value)
+          )
+        }
+        placeholder={t('Search or enter an upstream model')}
+      />
+      {detail?.resolution_conflict && (
+        <p role='status' className='text-xs text-amber-700 dark:text-amber-300'>
+          {t(
+            'Model name and description disagree on resolution. Please confirm it manually.'
+          )}
+        </p>
+      )}
+      {detail?.resolution_source === 'model_name' && (
+        <p className='text-muted-foreground text-xs'>
+          {t('Resolution inferred from the model name; verify before saving.')}
+        </p>
+      )}
+    </div>
+  )
+}
+
+function ParameterInstructionsField(props: {
+  upstream?: TaskPluginUpstreamModel
+  value: string
+  onValueChange: (value: string) => void
+}) {
+  const { t } = useTranslation()
+  return (
+    <div className='min-w-48 space-y-1'>
+      <Textarea
+        aria-label={t('Parameter instructions')}
+        maxLength={1024}
+        value={props.value}
+        onChange={(event) => props.onValueChange(event.target.value)}
+      />
+      {props.upstream?.description &&
+        props.upstream.description !== props.value && (
+          <Button
+            type='button'
+            variant='ghost'
+            size='xs'
+            onClick={() =>
+              props.onValueChange(props.upstream?.description ?? '')
+            }
+          >
+            {t('Use upstream parameter instructions')}
+          </Button>
+        )}
+    </div>
+  )
+}
+
+function enabledDefaultResolution(family: FamilyEntry): string {
+  const enabled = family.tiers.filter(
+    (tier) => tier.enabled && tier.resolution.trim()
+  )
+  if (enabled.some((tier) => tier.resolution === family.defaultResolution))
+    return family.defaultResolution
+  return enabled[0]?.resolution ?? ''
 }

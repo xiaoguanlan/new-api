@@ -216,3 +216,32 @@ func TestSettingsDrivenPluginPublishesDefaultsWithoutStoredSettings(t *testing.T
 	_, ok = registry.Generation().GetByModel("configured-model")
 	assert.False(t, ok)
 }
+
+func TestSettingsResolutionCatalogIsValidatedWithoutGrantingRoutes(t *testing.T) {
+	for _, tc := range []struct {
+		name, catalog string
+		valid         bool
+	}{
+		{"retired", `{"retired":[{"resolution":"1080p","description":"Retired instructions","enabled":false}]}`, true},
+		{"wrong status", `{"retired":[{"resolution":"1080p","enabled":"false"}]}`, false},
+		{"duplicate option", `{"retired":[{"resolution":"4k","enabled":false},{"resolution":"4K","enabled":true}]}`, false},
+		{"unknown property", `{"retired":[{"resolution":"720p","enabled":false,"upstream":"secret-mapping"}]}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			source := strings.Replace(settingsTestPlugin, "return {models: models, usageProfiles: profiles};", "return {models: models, usageProfiles: profiles, modelResolutions: "+tc.catalog+"};", 1)
+			plugin, err := CompilePlugin(source, Options{})
+			require.NoError(t, err)
+			derived, err := DerivePluginSettings(plugin, nil)
+			if !tc.valid {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.NotContains(t, derived.Meta.Models, "retired")
+			options := derived.Meta.ResolutionsForModel("retired")
+			require.Len(t, options, 1)
+			options[0].Description = "changed by a reader"
+			assert.Equal(t, "Retired instructions", derived.Meta.ResolutionsForModel("retired")[0].Description)
+		})
+	}
+}

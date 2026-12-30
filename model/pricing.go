@@ -61,7 +61,15 @@ type PricingPluginVariant struct {
 	BillingUsageExamples []jsplugin.UsageExample              `json:"billing_usage_examples,omitempty"`
 }
 
+type PricingModelResolution struct {
+	EnableGroups []string `json:"-"`
+	jsplugin.ModelResolution
+	PluginKey  string `json:"plugin_key"`
+	PluginName string `json:"plugin_name"`
+}
+
 type Pricing struct {
+	ModelResolutions       []PricingModelResolution             `json:"model_resolutions,omitempty"`
 	BillingPluginVariants  []PricingPluginVariant               `json:"billing_plugin_variants,omitempty"`
 	ModelName              string                               `json:"model_name"`
 	Description            string                               `json:"description,omitempty"`
@@ -363,6 +371,30 @@ func updatePricing() {
 
 	pricingMap = make([]Pricing, 0)
 	pluginGeneration := jsplugin.DefaultRegistry.Generation()
+	resolutionProviders := make(map[string]map[string][]string)
+	channelBindings := make(map[int][]string)
+	for _, ability := range enableAbilities {
+		if ability.ChannelType != constant.ChannelTypeTaskPlugin && ability.ChannelType != constant.ChannelTypeNewAPI {
+			continue
+		}
+		bindings, loaded := channelBindings[ability.ChannelId]
+		if !loaded {
+			channel, err := CacheGetChannel(ability.ChannelId)
+			if err == nil {
+				bindings = channel.GetSetting().TaskPluginBindings()
+			}
+			channelBindings[ability.ChannelId] = bindings
+		}
+		if resolutionProviders[ability.Model] == nil {
+			resolutionProviders[ability.Model] = make(map[string][]string)
+		}
+		for _, key := range bindings {
+			groups := resolutionProviders[ability.Model][key]
+			if !common.StringsContains(groups, ability.Group) {
+				resolutionProviders[ability.Model][key] = append(groups, ability.Group)
+			}
+		}
+	}
 	for model, groups := range modelGroupsMap {
 		pricing := Pricing{
 			ModelName:              model,
@@ -439,6 +471,17 @@ func updatePricing() {
 			)
 			pricing.BillingUsageExamples = jsplugin.CloneUsageExamples(usageExamples)
 			pricing.RequestParameters = jsplugin.CloneRequestParameters(plugin.Meta.RequestForModel(usageModel))
+		}
+		// Catalog entries include disabled resolutions without making them callable.
+		for _, provider := range pluginGeneration.Plugins() {
+			if len(resolutionProviders[model][provider.Meta.Key]) == 0 {
+				continue
+			}
+			for _, resolution := range provider.Meta.ResolutionsForModel(usageModel) {
+				pricing.ModelResolutions = append(pricing.ModelResolutions, PricingModelResolution{
+					ModelResolution: resolution, PluginKey: provider.Meta.Key, PluginName: provider.Meta.Name, EnableGroups: resolutionProviders[model][provider.Meta.Key],
+				})
+			}
 		}
 		providers := pluginGeneration.PluginsByModel(model)
 		hasProviderOverride := false

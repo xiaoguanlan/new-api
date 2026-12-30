@@ -84,6 +84,7 @@ func (t *LocalizedText) UnmarshalJSON(data []byte) error {
 }
 
 type Meta struct {
+	ModelResolutions     map[string][]ModelResolution  `json:"modelResolutions,omitempty"`
 	RequiredCapabilities []string                      `json:"requiredCapabilities,omitempty"`
 	SubmitResponseTypes  []string                      `json:"submitResponseTypes,omitempty"`
 	SortPriority         int                           `json:"sortPriority,omitempty"`
@@ -1026,6 +1027,7 @@ func cloneMeta(meta Meta) Meta {
 	meta.UsageSchema = CloneUsageSchema(meta.UsageSchema)
 	meta.UsageExamples = CloneUsageExamples(meta.UsageExamples)
 	meta.RequestSchema = CloneRequestSchema(meta.RequestSchema)
+	meta.ModelResolutions = cloneModelResolutions(meta.ModelResolutions)
 	meta.UsageProfiles = append([]UsageProfile(nil), meta.UsageProfiles...)
 	for index := range meta.UsageProfiles {
 		profile := &meta.UsageProfiles[index]
@@ -1329,7 +1331,7 @@ func decodeMeta(value any) (Meta, error) {
 	}
 	for field := range object {
 		switch field {
-		case "requiredCapabilities", "submitResponseTypes", "sortPriority", "website", "apiVersion", "key", "name", "icon", "description", "version", "author", "baseUrl", "channelTypes", "channelType", "compatibleChannelTypes", "models", "fetchMode", "allowedHosts", "upstreams", "routes", "protocols", "usageSchema", "usageExamples", "usageProfiles", "requestSchema", "settings", "noConstantCharge", "auth", "endpoints", "submitPaths", "actions":
+		case "requiredCapabilities", "submitResponseTypes", "sortPriority", "website", "apiVersion", "key", "name", "icon", "description", "version", "author", "baseUrl", "channelTypes", "channelType", "compatibleChannelTypes", "models", "fetchMode", "allowedHosts", "upstreams", "routes", "protocols", "usageSchema", "usageExamples", "usageProfiles", "requestSchema", "modelResolutions", "settings", "noConstantCharge", "auth", "endpoints", "submitPaths", "actions":
 		default:
 			return Meta{}, &UnknownMetaFieldError{Field: field}
 		}
@@ -1439,6 +1441,12 @@ func decodeMeta(value any) (Meta, error) {
 	meta.Protocols, err = decodeProtocolClaims(object, "protocols")
 	if err != nil {
 		return Meta{}, err
+	}
+	if raw, exists := object["modelResolutions"]; exists {
+		meta.ModelResolutions, err = decodeModelResolutions(raw)
+		if err != nil {
+			return Meta{}, err
+		}
 	}
 	if requestSchema, exists := object["requestSchema"]; exists {
 		meta.RequestSchema, err = decodeRequestSchema(requestSchema, meta.Models)

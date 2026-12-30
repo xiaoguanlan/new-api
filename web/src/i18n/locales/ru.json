@@ -7503,5 +7503,14 @@
     "Invitation and rewards": "Invitation and rewards",
     "Manage affiliate quota": "Manage affiliate quota",
     "Affiliate Quota": "Affiliate Quota"
-  }
+  },
+  "Parameter instructions": "Описание параметров",
+  "Model list": "Список моделей",
+  "Not provided": "Не указано",
+  "Search or enter an upstream model": "Найти или ввести вышестоящую модель",
+  "Model name and description disagree on resolution. Please confirm it manually.": "Разрешение в названии и описании отличается. Подтвердите вручную.",
+  "Resolution inferred from the model name; verify before saving.": "Разрешение определено по названию; проверьте перед сохранением.",
+  "Upstream parameter instructions could not be fetched; you can enter them manually.": "Не удалось получить описание параметров; введите вручную.",
+  "Use upstream parameter instructions": "Использовать описание от провайдера",
+  "channel is not bound to this task plugin": "Канал не привязан к этому плагину задач"
 }

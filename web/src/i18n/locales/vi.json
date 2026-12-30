@@ -7503,5 +7503,14 @@
     "Invitation and rewards": "Invitation and rewards",
     "Manage affiliate quota": "Manage affiliate quota",
     "Affiliate Quota": "Affiliate Quota"
-  }
+  },
+  "Parameter instructions": "Hướng dẫn tham số",
+  "Model list": "Danh sách mô hình",
+  "Not provided": "Chưa cung cấp",
+  "Search or enter an upstream model": "Tìm hoặc nhập mô hình thượng nguồn",
+  "Model name and description disagree on resolution. Please confirm it manually.": "Độ phân giải trong tên và mô tả khác nhau. Vui lòng xác nhận thủ công.",
+  "Resolution inferred from the model name; verify before saving.": "Độ phân giải suy ra từ tên; kiểm tra trước khi lưu.",
+  "Upstream parameter instructions could not be fetched; you can enter them manually.": "Không lấy được hướng dẫn tham số; bạn có thể nhập thủ công.",
+  "Use upstream parameter instructions": "Dùng hướng dẫn tham số thượng nguồn",
+  "channel is not bound to this task plugin": "Kênh chưa liên kết với plugin tác vụ này"
 }

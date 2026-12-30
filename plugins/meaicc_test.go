@@ -361,7 +361,7 @@ func TestMeaiccMultipartSubmitReplacesModelPart(t *testing.T) {
 			"seconds":    5,
 			"resolution": "480p",
 		},
-		"files": []any{map[string]any{"ref": "request_file:input_reference", "field": "input_reference", "filename": "first.png"}},
+		"files":    []any{map[string]any{"ref": "request_file:input_reference", "field": "input_reference", "filename": "first.png"}},
 		"settings": meaiccCatalogueSettings(),
 	})
 	assert.Equal(t, "multipart", submit["bodyType"])
@@ -709,4 +709,101 @@ func TestMeaiccConfiguredUpstreamResolvesCompletionFacts(t *testing.T) {
 		map[string]any{}, map[string]any{"status": "SUCCESS"}, map[string]any{"model": "custom-upstream", "seconds": 8})
 	_, resolvedWithoutSettings := original["resolution"]
 	assert.False(t, resolvedWithoutSettings, "the resolution table comes from the stored configuration")
+}
+
+func TestMeaiccResolutionDescriptionsSurviveDisableAndDerivation(t *testing.T) {
+	plugin := newMeaiccPlugin(t)
+	settings := map[string]any{"families": []any{map[string]any{
+		"name": "custom-family", "defaultResolution": "768p", "tiers": []any{
+			map[string]any{"resolution": "768p", "upstream": "custom-768", "description": "支持首尾帧", "enabled": true},
+			map[string]any{"resolution": "1080p", "upstream": "custom-1080", "description": "5–30 seconds", "enabled": false},
+		},
+	}}, "models": []any{map[string]any{"name": "retired", "upstream": "raw-retired", "resolution": "720p", "description": "Manual instructions", "enabled": false}}}
+	derived, err := jsplugin.DerivePluginSettings(plugin, settings)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"custom-family"}, derived.Meta.Models)
+	assert.Equal(t, []jsplugin.ModelResolution{
+		{Resolution: "768p", Description: "支持首尾帧", Enabled: true},
+		{Resolution: "1080p", Description: "5–30 seconds", Enabled: false},
+	}, derived.Meta.ResolutionsForModel("CUSTOM-FAMILY"))
+	assert.Equal(t, []jsplugin.ModelResolution{{Resolution: "720p", Description: "Manual instructions", Enabled: false}}, derived.Meta.ResolutionsForModel("retired"))
+	request := map[string]any{"prompt": "a cat", "seconds": 8, "resolution": "768p"}
+	ctx := map[string]any{"model": "custom-family", "upstreamModel": "custom-family", "requestBody": request, "settings": settings}
+	submit := callMeaicc(t, plugin, "buildSubmitRequest", ctx)
+	assert.Equal(t, "custom-768", submit["rewriteModel"])
+	usage := callMeaicc(t, plugin, "extractUsage", ctx)
+	assert.Equal(t, "768p", usage["resolution"])
+	for _, tc := range []struct {
+		name, mapped string
+		request      map[string]any
+	}{
+		{"explicit", "custom-family", map[string]any{"prompt": "a cat", "resolution": "1080p"}},
+		{"size", "custom-family", map[string]any{"prompt": "a cat", "size": "1920x1080"}},
+		{"channel mapping", "custom-1080", map[string]any{"prompt": "a cat"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := plugin.Engine.Call(t.Context(), "extractUsage", map[string]any{"model": "custom-family", "upstreamModel": tc.mapped, "requestBody": tc.request, "settings": settings})
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "does not offer resolution 1080p")
+		})
+	}
+}
+
+// A completion fact outside the profile's enum makes the host reject the whole
+// batch, losing the delivered seconds and settling at the reservation. The hook
+// must drop only the undeclared resolution.
+func TestMeaiccCompletionDropsUndeclaredResolutionButKeepsSeconds(t *testing.T) {
+	plugin := newMeaiccPlugin(t)
+	settings := map[string]any{"families": []any{map[string]any{
+		"name": "custom-family", "defaultResolution": "768p", "tiers": []any{
+			map[string]any{"resolution": "768p", "upstream": "custom-768", "enabled": true},
+			map[string]any{"resolution": "1080p", "upstream": "custom-1080", "enabled": true},
+		},
+	}}}
+	task := map[string]any{"settings": settings, "properties": map[string]any{
+		"origin_model_name": "custom-family", "upstream_model_name": "custom-768",
+	}}
+	for _, tc := range []struct {
+		name, resolution, want string
+	}{
+		{"declared", "1080p", "1080p"},
+		{"undeclared height", "1440p", ""},
+		{"undeclared near tier", "2160p", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			facts := callMeaicc(t, plugin, "extractUsageOnComplete", task, map[string]any{}, map[string]any{
+				"model": "unknown-upstream", "resolution": tc.resolution, "seconds": 30,
+			})
+			assert.Equal(t, float64(30), facts["seconds"], "the delivered seconds must survive")
+			if tc.want == "" {
+				assert.NotContains(t, facts, "resolution")
+				return
+			}
+			assert.Equal(t, tc.want, facts["resolution"])
+		})
+	}
+}
+
+// A mapping to a name the family does not serve falls back to the default tier;
+// a mapping to a disabled tier must still be refused so it is never repriced down.
+func TestMeaiccChannelMappingFallsBackOnlyForUndeclaredUpstreams(t *testing.T) {
+	plugin := newMeaiccPlugin(t)
+	settings := map[string]any{"families": []any{map[string]any{
+		"name": "custom-family", "defaultResolution": "768p", "tiers": []any{
+			map[string]any{"resolution": "768p", "upstream": "custom-768", "enabled": true},
+			map[string]any{"resolution": "1080p", "upstream": "custom-1080", "enabled": false},
+		},
+	}}}
+	target := callMeaicc(t, plugin, "extractUsage", map[string]any{
+		"model": "custom-family", "upstreamModel": "other-catalogue-1440",
+		"requestBody": map[string]any{"prompt": "a cat"}, "settings": settings,
+	})
+	assert.Equal(t, "768p", target["resolution"], "an unrelated upstream name uses the family default")
+
+	_, err := plugin.Engine.Call(t.Context(), "extractUsage", map[string]any{
+		"model": "custom-family", "upstreamModel": "custom-1080",
+		"requestBody": map[string]any{"prompt": "a cat"}, "settings": settings,
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "does not offer resolution 1080p")
 }

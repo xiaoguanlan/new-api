@@ -7503,5 +7503,14 @@
     "Invitation and rewards": "Invitation and rewards",
     "Manage affiliate quota": "Manage affiliate quota",
     "Affiliate Quota": "Affiliate Quota"
-  }
+  },
+  "Parameter instructions": "パラメータの説明",
+  "Model list": "モデル一覧",
+  "Not provided": "未提供",
+  "Search or enter an upstream model": "上流モデルを検索または入力",
+  "Model name and description disagree on resolution. Please confirm it manually.": "モデル名と説明の解像度が異なります。手動で確認してください。",
+  "Resolution inferred from the model name; verify before saving.": "解像度はモデル名から推定されています。保存前に確認してください。",
+  "Upstream parameter instructions could not be fetched; you can enter them manually.": "上流のパラメータ説明を取得できません。手動で入力できます。",
+  "Use upstream parameter instructions": "上流のパラメータ説明を使用",
+  "channel is not bound to this task plugin": "チャネルはこのタスクプラグインに紐付いていません"
 }

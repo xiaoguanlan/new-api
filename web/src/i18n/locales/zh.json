@@ -7503,5 +7503,14 @@
     "Invitation and rewards": "邀请与返利",
     "Manage affiliate quota": "管理返利额度",
     "Affiliate Quota": "邀请返利额度"
-  }
+  },
+  "Parameter instructions": "参数说明",
+  "Model list": "模型列表",
+  "Not provided": "未提供",
+  "Search or enter an upstream model": "搜索或输入上游模型",
+  "Model name and description disagree on resolution. Please confirm it manually.": "模型名称与说明中的分辨率不一致，请手动确认",
+  "Resolution inferred from the model name; verify before saving.": "分辨率根据模型名称推断，请在保存前核对",
+  "Upstream parameter instructions could not be fetched; you can enter them manually.": "无法获取上游参数说明，可手动填写",
+  "Use upstream parameter instructions": "使用上游参数说明",
+  "channel is not bound to this task plugin": "渠道未绑定此任务插件"
 }

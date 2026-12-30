@@ -144,10 +144,13 @@ export const meta = {
   settings: {fields: {models: {type: "array", item: {type: "object", fields: {
     name: {type: "string", required: true},
     upstream: {type: "string", required: true},
+    description: {type: "string", maxLength: 1024},
+    enabled: {type: "boolean"},
   }}}}},
 };
 export function applySettings(settings) {
-  return {models: (settings.models || []).map((entry) => entry.name)};
+  return {models: (settings.models || []).filter((entry) => entry.enabled !== false).map((entry) => entry.name),
+    modelResolutions: {"matrix-added": [{resolution: "720p", description: (settings.models || [])[0] ? settings.models[0].description : "", enabled: true}]}};
 }
 export function buildSubmitRequest() { return {}; }
 export function parseSubmitResponse() { return {}; }
@@ -200,7 +203,7 @@ export function parseTaskResult() { return {}; }
 
 			_, err = jsplugin.DefaultRegistry.RegisterFactory(source, jsplugin.Options{})
 			require.NoError(t, err)
-			stored := `{"` + key + `":{"models":[{"name":"matrix-added","upstream":"up-1"}]}}`
+			stored := `{"` + key + `":{"models":[{"name":"matrix-added","upstream":"up-1","description":"首尾帧 / 5–30s","enabled":true}]}}`
 			require.NoError(t, UpdateOption(setting.TaskPluginSettingsKey, stored))
 
 			var saved Option
@@ -217,6 +220,7 @@ export function parseTaskResult() { return {}; }
 				plugin, ok := jsplugin.DefaultRegistry.Get(key)
 				require.True(t, ok)
 				assert.Equal(t, []string{"matrix-base", "matrix-added"}, plugin.Meta.Models)
+				assert.Equal(t, "首尾帧 / 5–30s", plugin.Meta.ResolutionsForModel("matrix-added")[0].Description)
 			}
 		})
 	}

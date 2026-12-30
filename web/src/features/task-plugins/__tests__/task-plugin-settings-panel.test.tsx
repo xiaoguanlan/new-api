@@ -158,14 +158,10 @@ describe('TaskPluginSettingsPanel', () => {
     })
     // "720p" also appears as the default resolution, so the tier row is the
     // last input holding it.
-    const tierInput = within(familyRegion)
-      .getAllByDisplayValue('720p')
-      .at(-1)
+    const tierInput = within(familyRegion).getAllByDisplayValue('720p').at(-1)
     if (!tierInput) throw new Error('missing 720p tier row')
     const tierRow = tierInput.closest('tr') as HTMLElement
-    await user.click(
-      within(tierRow).getByRole('button', { name: 'Enabled' })
-    )
+    await user.click(within(tierRow).getByRole('button', { name: 'Enabled' }))
     await user.click(screen.getByRole('button', { name: 'Save' }))
 
     const [key, settings] = vi.mocked(updateTaskPluginSettings).mock
@@ -173,9 +169,10 @@ describe('TaskPluginSettingsPanel', () => {
     expect(key).toBe('meaicc')
     expect(settings.families).toHaveLength(1)
     expect(
-      (settings.families[0].tiers as Record<string, unknown>[]).map(
-        (tier) => [tier.resolution, tier.enabled]
-      )
+      (settings.families[0].tiers as Record<string, unknown>[]).map((tier) => [
+        tier.resolution,
+        tier.enabled,
+      ])
     ).toEqual([
       ['720p', false],
       ['1080p', false],
@@ -232,9 +229,9 @@ describe('TaskPluginSettingsPanel', () => {
     expect(within(region).getByText('my-model')).toBeVisible()
   })
   test('fetching upstream models adds a picked name as an enabled model row', async () => {
-    vi.mocked(fetchTaskPluginUpstreamModels).mockResolvedValue([
-      'cc-sd2.6-1080',
-    ])
+    vi.mocked(fetchTaskPluginUpstreamModels).mockResolvedValue({
+      models: ['cc-sd2.6-1080'],
+    })
     renderPanel(makeView())
 
     // The channel list is empty in this fixture, so the fetch button stays
@@ -304,10 +301,9 @@ describe('TaskPluginSettingsPanel', () => {
         ],
       },
     } as never)
-    vi.mocked(fetchTaskPluginUpstreamModels).mockResolvedValue([
-      'cc-sd2.6-720',
-      'cc-sd2.6-1080',
-    ])
+    vi.mocked(fetchTaskPluginUpstreamModels).mockResolvedValue({
+      models: ['cc-sd2.6-720', 'cc-sd2.6-1080'],
+    })
     vi.mocked(updateTaskPluginSettings).mockResolvedValue(makeView())
     renderPanel(makeView())
     const user = userEvent.setup()
@@ -316,7 +312,9 @@ describe('TaskPluginSettingsPanel', () => {
     await user.click(await screen.findByRole('option', { name: 'ccapi' }))
     await user.click(screen.getByRole('button', { name: 'Fetch' }))
     await user.click(
-      await screen.findByRole('button', { name: 'Configure all fetched models' })
+      await screen.findByRole('button', {
+        name: 'Configure all fetched models',
+      })
     )
 
     const [, settings] = vi.mocked(updateTaskPluginSettings).mock.calls[0] as [
@@ -339,4 +337,130 @@ describe('TaskPluginSettingsPanel', () => {
       },
     ])
   })
+})
+
+test('parameter instructions for a disabled resolution remain editable and are saved', async () => {
+  updateTaskPluginSettings.mockResolvedValue(makeView())
+  renderPanel(makeView())
+  const user = userEvent.setup()
+  const region = await screen.findByRole('region', { name: 'Model families' })
+  const row = within(region)
+    .getByDisplayValue('1080p')
+    .closest('tr') as HTMLElement
+  const instructions = within(row).getByLabelText('Parameter instructions')
+  await user.type(instructions, 'First and last frames; 5–30 seconds')
+  await user.click(screen.getByRole('button', { name: 'Save' }))
+  expect(updateTaskPluginSettings).toHaveBeenCalledWith(
+    'meaicc',
+    expect.objectContaining({
+      families: expect.arrayContaining([
+        expect.objectContaining({
+          tiers: expect.arrayContaining([
+            expect.objectContaining({
+              resolution: '1080p',
+              enabled: false,
+              description: 'First and last frames; 5–30 seconds',
+            }),
+          ]),
+        }),
+      ]),
+    })
+  )
+})
+
+test('searching and selecting an upstream model fills its resolution and instructions', async () => {
+  getChannels.mockResolvedValueOnce({
+    success: true,
+    data: {
+      items: [
+        {
+          id: 21,
+          name: 'Meaicc test channel',
+          setting: JSON.stringify({ task_plugin_key: 'meaicc' }),
+        },
+      ],
+    },
+  } as never)
+  fetchTaskPluginUpstreamModels.mockResolvedValue({
+    models: ['cc-sd2.5-720'],
+    model_details: [
+      {
+        id: 'cc-sd2.5-720',
+        description: 'First frame; 5-30s',
+        resolutions: ['720p'],
+        resolution_source: 'description',
+      },
+    ],
+  })
+  renderPanel(makeView({ settings: { models: [], families: [] } }))
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('combobox', { name: 'Channel' }))
+  await user.click(
+    await screen.findByRole('option', { name: 'Meaicc test channel' })
+  )
+  await user.click(screen.getByRole('button', { name: 'Fetch' }))
+  await screen.findByRole('button', { name: 'Configure all fetched models' })
+  await user.click(screen.getByRole('button', { name: 'Add model' }))
+  const region = screen.getByRole('region', { name: 'Standalone models' })
+  const upstream = within(region).getByRole('combobox', {
+    name: 'Upstream model',
+  })
+  await user.type(upstream, 'sd2.5')
+  expect(within(region).getByLabelText('Client model')).toHaveValue('')
+  await user.click(await screen.findByRole('option', { name: 'cc-sd2.5-720' }))
+  expect(within(region).getByLabelText('Client model')).toHaveValue(
+    'cc-sd2.5-720'
+  )
+  expect(within(region).getByLabelText('Resolution')).toHaveValue('720p')
+  const instructions = within(region).getByLabelText('Parameter instructions')
+  expect(instructions).toHaveValue('First frame; 5-30s')
+  await user.clear(instructions)
+  await user.type(instructions, 'Manual instructions')
+  await user.click(screen.getByRole('button', { name: 'Fetch' }))
+  await screen.findByRole('button', { name: 'Configure all fetched models' })
+  expect(instructions).toHaveValue('Manual instructions')
+})
+
+test('conflicting upstream resolution information requires manual confirmation', async () => {
+  getChannels.mockResolvedValueOnce({
+    success: true,
+    data: {
+      items: [
+        {
+          id: 21,
+          name: 'Meaicc test channel',
+          setting: JSON.stringify({ task_plugin_key: 'meaicc' }),
+        },
+      ],
+    },
+  } as never)
+  fetchTaskPluginUpstreamModels.mockResolvedValue({
+    models: ['cc-sd2.5-1080'],
+    model_details: [
+      {
+        id: 'cc-sd2.5-1080',
+        description: '720p in upstream description',
+        resolutions: ['720p'],
+        resolution_conflict: true,
+      },
+    ],
+  })
+  renderPanel(makeView({ settings: { models: [], families: [] } }))
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('combobox', { name: 'Channel' }))
+  await user.click(
+    await screen.findByRole('option', { name: 'Meaicc test channel' })
+  )
+  await user.click(screen.getByRole('button', { name: 'Fetch' }))
+  await screen.findByRole('button', { name: 'Configure all fetched models' })
+  await user.click(screen.getByRole('button', { name: 'Add model' }))
+  const region = screen.getByRole('region', { name: 'Standalone models' })
+  await user.click(
+    within(region).getByRole('combobox', { name: 'Upstream model' })
+  )
+  await user.click(await screen.findByRole('option', { name: 'cc-sd2.5-1080' }))
+  expect(within(region).getByLabelText('Resolution')).toHaveValue('')
+  expect(within(region).getByRole('status')).toHaveTextContent(
+    'Please confirm it manually'
+  )
 })

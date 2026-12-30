@@ -49,6 +49,7 @@ import {
 } from '../lib/mock-stats'
 import { replaceModelInPath } from '../lib/model-helpers'
 import type { PricingModel, RequestParameter } from '../types'
+import { ModelResolutionList } from './model-resolution-list'
 
 // ---------------------------------------------------------------------------
 // Code-sample registry
@@ -877,6 +878,7 @@ export function ModelDetailsApi(props: {
 }) {
   return (
     <div className='space-y-6'>
+      <ModelResolutionList model={props.model} />
       <CodeSamplesSection model={props.model} endpointMap={props.endpointMap} />
       <AuthSection />
       <SupportedParametersSection model={props.model} />

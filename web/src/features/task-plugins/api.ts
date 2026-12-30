@@ -27,6 +27,7 @@ import type {
   TaskPluginRecord,
   TaskPluginSettingsView,
   TaskPluginUsage,
+  TaskPluginUpstreamCatalog,
   TaskPluginDryRunRequest,
 } from './types'
 
@@ -240,10 +241,10 @@ export async function fetchTaskPluginUpstreamModels(
   key: string,
   channelId: number
 ) {
-  const response = await api.post<ApiResponse<{ models: string[] }>>(
+  const response = await api.post<ApiResponse<TaskPluginUpstreamCatalog>>(
     `/api/plugin/task/${encodeURIComponent(key)}/upstream_models`,
     { channel_id: channelId },
     mutationConfig
   )
-  return requireSuccess(response.data).models ?? []
+  return requireSuccess(response.data)
 }

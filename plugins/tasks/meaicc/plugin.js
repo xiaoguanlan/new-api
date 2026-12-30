@@ -129,6 +129,8 @@ const MAX_SECONDS = 3600;
 // Both arrays start empty, so the plugin publishes nothing until the
 // administrator configures a model; adding or removing a row adds or removes
 // that model from routing, the catalogue and billing.
+const PARAMETER_DESCRIPTION = { type: "string", maxLength: 1024, description: { en: "Parameter instructions", zh: "参数说明" } };
+
 const SETTINGS_SCHEMA = {
   fields: {
     families: {
@@ -148,6 +150,7 @@ const SETTINGS_SCHEMA = {
               type: "object",
               fields: {
                 resolution: { type: "string", required: true, maxLength: 16 },
+                description: PARAMETER_DESCRIPTION,
                 upstream: { type: "string", required: true, maxLength: 128 },
                 enabled: { type: "boolean", description: { en: "Whether the tier is enabled", zh: "是否启用该档位" } },
               },
@@ -165,6 +168,7 @@ const SETTINGS_SCHEMA = {
           name: { type: "string", required: true, maxLength: 128, description: { en: "Client model name", zh: "客户端模型名" } },
           upstream: { type: "string", required: true, maxLength: 128, description: { en: "Upstream model name", zh: "上游模型名" } },
           resolution: { type: "string", maxLength: 16, description: { en: "Fixed resolution", zh: "固定分辨率" } },
+          description: PARAMETER_DESCRIPTION,
           enabled: { type: "boolean", description: { en: "Whether the model is enabled", zh: "是否启用该模型" } },
         },
       },
@@ -185,11 +189,9 @@ function foldedModel(value) {
 }
 
 function tiersOf(family) {
-  const tiers = [];
-  for (const tier of TIERS) {
-    if (family.upstreams[tier]) tiers.push(tier);
-  }
-  return tiers;
+  return Object.keys(family.upstreams).sort(function (a, b) {
+    return Number(a === "4k" ? 2160 : a.replace("p", "")) - Number(b === "4k" ? 2160 : b.replace("p", ""));
+  });
 }
 
 // The tiers a client may still request and the host may still bill. A tier
@@ -237,6 +239,7 @@ function modelConfig(settings) {
   const families = {};
   const additions = {};
   const disabledModels = {};
+  const disabledDetails = {};
   const rawResolutions = Object.assign({}, RAW_RESOLUTIONS);
 
   const configuredFamilies = Array.isArray(source.families) ? source.families : [];
@@ -246,13 +249,22 @@ function modelConfig(settings) {
     if (!name) continue;
     const upstreams = {};
     const disabled = [];
+    const descriptions = {};
     const tiers = Array.isArray(entry.tiers) ? entry.tiers : [];
     for (const tierEntry of tiers) {
       if (!isPlainObject(tierEntry)) continue;
       const resolution = normalizeResolution(tierEntry.resolution);
       const upstream = trimmed(tierEntry.upstream);
+      // An incomplete row is skipped rather than fatal: throwing here would make
+      // the whole plugin unloadable, so a stored configuration that predates this
+      // check (or was edited directly) would publish no model at all.
       if (!resolution || !upstream) continue;
+      // Two rows can normalize to the same tier (`2160p` and `4k`); the first
+      // one stays authoritative so an existing configuration keeps working.
+      if (upstreams[resolution]) continue;
       upstreams[resolution] = upstream;
+      descriptions[resolution] = trimmed(tierEntry.description);
+      rawResolutions[upstream.toLowerCase()] = resolution;
       if (tierEntry.enabled === false) disabled.push(resolution);
     }
     const builtinKey = familyKey(name, FAMILIES);
@@ -268,6 +280,7 @@ function modelConfig(settings) {
       maxSeconds: numberOr(entry.maxSeconds, builtin ? builtin.maxSeconds : MAX_SECONDS),
       upstreams: upstreams,
       disabled: disabled,
+      descriptions: descriptions,
     };
   }
 
@@ -283,6 +296,7 @@ function modelConfig(settings) {
       // passthrough branch and reach the upstream anyway.
       delete additions[folded];
       disabledModels[folded] = true;
+      disabledDetails[folded] = { name: name, resolution: normalizeResolution(entry.resolution) || resolutionFromModelName(upstream, rawResolutions), description: trimmed(entry.description) };
       continue;
     }
     const resolution = normalizeResolution(entry.resolution);
@@ -290,7 +304,8 @@ function modelConfig(settings) {
       throw new Error("model " + name + " has unsupported resolution " + trimmed(entry.resolution));
     }
     delete disabledModels[folded];
-    additions[folded] = { name: name, upstream: upstream, resolution: resolution };
+    delete disabledDetails[folded];
+    additions[folded] = { name: name, upstream: upstream, resolution: resolution, description: trimmed(entry.description) };
     // Completion facts name the upstream model, so its resolution must resolve
     // the same way the submission priced it.
     if (resolution) rawResolutions[upstream.toLowerCase()] = resolution;
@@ -299,6 +314,7 @@ function modelConfig(settings) {
     families: families,
     additions: additions,
     disabledModels: disabledModels,
+    disabledDetails: disabledDetails,
     rawResolutions: rawResolutions,
   };
 }
@@ -310,15 +326,19 @@ function normalizeResolution(value) {
   if (text === "4k") return "4k";
   const match = /^(\d+)\s*p?$/.exec(text);
   if (!match) return "";
-  return PIXEL_TIERS[Number(match[1])] || "";
+  const height = Number(match[1]);
+  if (height < 144 || height > 4320) return "";
+  return PIXEL_TIERS[height] || height + "p";
 }
 
 // Derives the tier of an output size such as "1280x720" from its short side.
-function resolutionFromSize(size) {
+function resolutionFromSize(size, tiers) {
   const match = /^(\d+)\s*[xX*]\s*(\d+)$/.exec(trimmed(size));
   if (!match) return "";
   const shortSide = Math.min(Number(match[1]), Number(match[2]));
   if (!Number.isFinite(shortSide) || shortSide <= 0) return "";
+  const exact = normalizeResolution(shortSide);
+  if (tiers && tiers.indexOf(exact) >= 0) return exact;
   if (shortSide <= 480) return "480p";
   if (shortSide <= 720) return "720p";
   if (shortSide <= 1080) return "1080p";
@@ -331,9 +351,13 @@ function resolutionFromModelName(model, rawResolutions) {
   const table = rawResolutions || RAW_RESOLUTIONS;
   if (table[folded]) return table[folded];
   if (/(^|[-_])4k$/.test(folded)) return "4k";
+  // Only the well-known heights are inferred from a name. A 3-4 digit suffix is
+  // otherwise a product year or serial number (`seedance-2024`), and guessing a
+  // tier from it produces a resolution the model's usage enum does not declare.
+  // Custom heights come from the configured table above instead.
   const match = /(?:^|[-_])(480|720|1080|2160)p?$/.exec(folded);
   if (!match) return "";
-  return PIXEL_TIERS[Number(match[1])] || "";
+  return normalizeResolution(match[1]);
 }
 
 // The tier the client asked for, from an explicit field first and the output
@@ -347,7 +371,7 @@ function requestedResolution(req, tiers) {
     }
     return tier;
   }
-  return resolutionFromSize(req && req.size);
+  return resolutionFromSize(req && req.size, tiers);
 }
 
 // Resolves the model meaicc must receive and the tier the host must bill.
@@ -363,7 +387,20 @@ function resolveTarget(ctx, req) {
     const family = config.families[grouped];
     const offered = enabledTiersOf(family);
     if (mapped !== origin && mapped !== grouped && !familyKey(mapped, config.families)) {
-      const tier = resolutionFromModelName(mapped, config.rawResolutions) || requestedResolution(req || {}, offered) || defaultResolution(family);
+      const named = resolutionFromModelName(mapped, config.rawResolutions);
+      // A disabled tier keeps its upstream mapping so it can be switched back
+      // on, but it must never be repriced to a cheaper enabled tier: that would
+      // bill the default resolution for the disabled one's output.
+      if (named && family.disabled.indexOf(named) >= 0) {
+        throw new Error("model " + grouped + " does not offer resolution " + named);
+      }
+      // A mapping aimed at a name this family does not serve at all (a custom
+      // height from another catalogue) falls back to the requested or default
+      // tier instead of rejecting the request.
+      const tier = named && offered.indexOf(named) >= 0
+        ? named
+        : requestedResolution(req || {}, offered) || defaultResolution(family);
+      if (offered.indexOf(tier) < 0) throw new Error("model " + grouped + " does not offer resolution " + tier);
       return { upstream: mapped, resolution: tier, group: grouped };
     }
     // Only an offered tier can be submitted, so a disabled tier never reaches
@@ -419,7 +456,7 @@ function usageSchemaFor(tiers) {
     seconds: {
       type: "number",
       unit: "second",
-      description: { en: "Generated video length", zh: "生成视频时长" },
+      description: { en: "Video generation unit price", zh: "视频生成单价" },
     },
     resolution: {
       enum: tiers,
@@ -476,9 +513,13 @@ export function applySettings(settings) {
   const profiles = [];
   const requestSchema = {};
   const published = {};
+  const modelResolutions = {};
   for (const model of Object.keys(config.families)) {
     const family = config.families[model];
     const tiers = enabledTiersOf(family);
+    modelResolutions[model] = tiersOf(family).map(function (resolution) {
+      return { resolution: resolution, description: family.descriptions[resolution] || "", enabled: tiers.indexOf(resolution) >= 0 };
+    });
     if (!tiers.length) continue;
     const examples = [];
     for (const tier of tiers) {
@@ -494,10 +535,19 @@ export function applySettings(settings) {
     if (published[key]) continue;
     published[key] = true;
     models.push(addition.name);
-    const tiers = [addition.resolution].filter(Boolean);
+    const fixed = addition.resolution || resolutionFromModelName(addition.upstream, config.rawResolutions);
+    const tiers = [fixed].filter(Boolean);
+    modelResolutions[addition.name] = [{ resolution: fixed, description: addition.description, enabled: true }];
+    requestSchema[addition.name] = requestSchemaForFamily({ minSeconds: 1, maxSeconds: MAX_SECONDS, defaultResolution: fixed }, tiers.length ? tiers : TIERS);
     profiles.push({ models: [addition.name], schema: usageSchemaFor(tiers.length ? tiers : TIERS), examples: [] });
   }
-  return { models: models, usageProfiles: profiles, requestSchema: requestSchema };
+  for (const key of Object.keys(config.disabledDetails)) {
+    const entry = config.disabledDetails[key];
+    if (!familyKey(entry.name, config.families)) {
+      modelResolutions[entry.name] = [{ resolution: entry.resolution, description: entry.description, enabled: false }];
+    }
+  }
+  return { models: models, usageProfiles: profiles, requestSchema: requestSchema, modelResolutions: modelResolutions };
 }
 
 export const meta = {
@@ -508,7 +558,7 @@ export const meta = {
     en: "Meaicc video gateway: one model per family with per-resolution tiers",
     zh: "Meaicc 视频网关：同系列模型按分辨率归集调用",
   },
-  version: "1.3.0",
+  version: "1.4.0",
   author: { name: "Meaicc" },
   // Every client model comes from the model configuration, which starts
   // empty; the plugin itself declares none and serves no model until the
@@ -641,6 +691,29 @@ export function extractUsage(ctx) {
   return facts;
 }
 
+// Tiers the host will validate completion facts against, mirroring
+// Meta.UsageForModels: the first candidate that publishes a profile wins, and a
+// plugin without a matching profile falls back to the declared default. A
+// resolution outside this set rejects the whole fact batch during settlement, so
+// the completion hook must never emit one.
+function completionTiers(config, models) {
+  for (const model of models) {
+    if (!model) continue;
+    const grouped = familyKey(model, config.families);
+    if (grouped) {
+      const offered = enabledTiersOf(config.families[grouped]);
+      if (offered.length) return offered;
+      continue;
+    }
+    const addition = config.additions[foldedModel(model)];
+    if (addition) {
+      const fixed = normalizeResolution(addition.resolution) || resolutionFromModelName(addition.upstream, config.rawResolutions);
+      return fixed ? [fixed] : TIERS;
+    }
+  }
+  return TIERS;
+}
+
 export function extractUsageOnComplete(task, taskResult, body) {
   const source = isPlainObject(body) ? body : {};
   const facts = {};
@@ -649,9 +722,15 @@ export function extractUsageOnComplete(task, taskResult, body) {
   if (Number.isFinite(seconds) && seconds > 0) facts.seconds = Math.min(seconds, MAX_SECONDS);
   // Completion facts settle the charge, so they must use the same resolution
   // table the submission was priced with.
+  const properties = isPlainObject(task && task.properties) ? task.properties : {};
+  const upstreamModel = trimmed(source.model) || trimmed(properties.upstream_model_name);
+  const originModel = trimmed(properties.origin_model_name) || upstreamModel;
   const config = modelConfig(task && task.settings);
-  const resolution = resolutionFromModelName(source.model, config.rawResolutions) || normalizeResolution(source.resolution) || resolutionFromSize(source.size);
-  if (resolution) facts.resolution = resolution;
+  const tiers = completionTiers(config, [upstreamModel, originModel]);
+  const resolution = resolutionFromModelName(upstreamModel, config.rawResolutions) || normalizeResolution(source.resolution) || resolutionFromSize(source.size, tiers);
+  // Dropping only the resolution keeps the delivered seconds billable; emitting
+  // an undeclared tier would make the host reject seconds along with it.
+  if (resolution && tiers.indexOf(resolution) >= 0) facts.resolution = resolution;
   return facts;
 }
 

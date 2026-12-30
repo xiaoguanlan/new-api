@@ -91,7 +91,16 @@ export type RequestParameter = {
   maxLength?: number
 }
 
+export type ModelResolution = {
+  plugin_key: string
+  plugin_name: string
+  resolution: string
+  description?: string
+  enabled: boolean
+}
+
 export type PricingModel = {
+  model_resolutions?: ModelResolution[]
   billing_plugin_variants?: BillingPluginVariant[]
   id: number
   model_name: string

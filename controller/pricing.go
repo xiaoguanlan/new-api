@@ -21,6 +21,18 @@ func filterPricingByUsableGroups(pricing []model.Pricing, usableGroup map[string
 
 	filtered := make([]model.Pricing, 0, len(pricing))
 	for _, item := range pricing {
+		if len(item.ModelResolutions) > 0 {
+			visible := make([]model.PricingModelResolution, 0, len(item.ModelResolutions))
+			for _, option := range item.ModelResolutions {
+				for _, group := range option.EnableGroups {
+					if _, ok := usableGroup[group]; ok || group == "all" {
+						visible = append(visible, option)
+						break
+					}
+				}
+			}
+			item.ModelResolutions = visible
+		}
 		if common.StringsContains(item.EnableGroup, "all") {
 			filtered = append(filtered, item)
 			continue

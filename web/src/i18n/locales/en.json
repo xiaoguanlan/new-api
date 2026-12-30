@@ -7503,5 +7503,14 @@
     "Invitation and rewards": "Invitation and rewards",
     "Manage affiliate quota": "Manage affiliate quota",
     "Affiliate Quota": "Affiliate Quota"
-  }
+  },
+  "Parameter instructions": "Parameter instructions",
+  "Model list": "Model list",
+  "Not provided": "Not provided",
+  "Search or enter an upstream model": "Search or enter an upstream model",
+  "Model name and description disagree on resolution. Please confirm it manually.": "Model name and description disagree on resolution. Please confirm it manually.",
+  "Resolution inferred from the model name; verify before saving.": "Resolution inferred from the model name; verify before saving.",
+  "Upstream parameter instructions could not be fetched; you can enter them manually.": "Upstream parameter instructions could not be fetched; you can enter them manually.",
+  "Use upstream parameter instructions": "Use upstream parameter instructions",
+  "channel is not bound to this task plugin": "channel is not bound to this task plugin"
 }

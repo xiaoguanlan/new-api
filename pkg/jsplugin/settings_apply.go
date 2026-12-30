@@ -11,9 +11,10 @@ import (
 // host merges it into the plugin's metadata once per settings change, so all
 // existing consumers (routing, catalog, pricing) keep reading one Meta.
 type settingsDerivation struct {
-	Models        []string
-	UsageProfiles []UsageProfile
-	RequestSchema map[string][]RequestParameter
+	ModelResolutions map[string][]ModelResolution
+	Models           []string
+	UsageProfiles    []UsageProfile
+	RequestSchema    map[string][]RequestParameter
 }
 
 // metaHasSettingsDerivation reports whether a plugin with an empty declared
@@ -82,7 +83,7 @@ func decodeSettingsDerivation(object map[string]any, baseModels []string) (setti
 	derivation := settingsDerivation{}
 	for key := range object {
 		switch key {
-		case "models", "usageProfiles", "requestSchema":
+		case "models", "usageProfiles", "requestSchema", "modelResolutions":
 		default:
 			return settingsDerivation{}, fmt.Errorf("has unknown field %q", key)
 		}
@@ -153,6 +154,13 @@ func decodeSettingsDerivation(object map[string]any, baseModels []string) (setti
 		}
 		derivation.RequestSchema = schema
 	}
+	if raw, exists := object["modelResolutions"]; exists {
+		var err error
+		derivation.ModelResolutions, err = decodeModelResolutions(raw)
+		if err != nil {
+			return settingsDerivation{}, err
+		}
+	}
 	return derivation, nil
 }
 
@@ -167,10 +175,13 @@ func indexFolded(models []string, model string) (string, bool) {
 }
 
 func mergeSettingsDerivation(plugin *LoadedPlugin, derivation settingsDerivation) (*LoadedPlugin, error) {
-	if len(derivation.Models) == 0 && len(derivation.UsageProfiles) == 0 && len(derivation.RequestSchema) == 0 {
+	if len(derivation.Models) == 0 && len(derivation.UsageProfiles) == 0 && len(derivation.RequestSchema) == 0 && len(derivation.ModelResolutions) == 0 {
 		return plugin, nil
 	}
 	meta := cloneMeta(plugin.Meta)
+	if derivation.ModelResolutions != nil {
+		meta.ModelResolutions = cloneModelResolutions(derivation.ModelResolutions)
+	}
 	meta.Models = append(meta.Models, derivation.Models...)
 	// Derived profiles come first so a family whose tiers settings changed
 	// replaces the declared profile for the same model instead of adding a
