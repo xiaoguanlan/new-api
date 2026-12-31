@@ -222,6 +222,7 @@ func pinnedEndpointCandidateForChannel(c *gin.Context, channel *model.Channel, e
 			// channels an earlier retry attempt happened to try.
 			if selected.Plugin == nil && setting.BindsTaskPlugin(candidate.Plugin.Meta.Key) {
 				selected = candidate
+				selected.Plugin = candidate.Plugin.ForChannel(channel.Id)
 			}
 			continue
 		}
@@ -597,6 +598,7 @@ func SetupContextForSelectedChannel(c *gin.Context, channel *model.Channel, mode
 				if !ok {
 					continue
 				}
+				plugin = plugin.ForChannel(channel.Id)
 				// A reasoning or legacy suffix address (`task-model@thinking`)
 				// routes to the base model, so its retired entry applies too.
 				for _, candidate := range []string{name, hostreasoning.BaseModelName(name)} {

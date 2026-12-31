@@ -1,7 +1,9 @@
 package controller
 
 import (
+	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
@@ -16,6 +18,8 @@ import (
 // field shape, the stored values, and the failure that keeps stored values
 // from being applied.
 type taskPluginSettingsView struct {
+	ChannelID     int                      `json:"channel_id,omitempty"`
+	Inherited     bool                     `json:"inherited"`
 	PluginKey     string                   `json:"plugin_key"`
 	Schema        *jsplugin.SettingsSchema `json:"schema"`
 	Settings      map[string]any           `json:"settings"`
@@ -71,7 +75,48 @@ func GetTaskPluginSettings(c *gin.Context) {
 		common.ApiErrorMsg(c, "this plugin does not accept settings")
 		return
 	}
-	common.ApiSuccess(c, newTaskPluginSettingsView(plugin))
+	channel, err := taskPluginSettingsChannel(c)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	view := newTaskPluginSettingsView(plugin.ForChannel(0))
+	if channel != nil {
+		view.ChannelID = channel.Id
+		values, independent := channel.GetSetting().TaskPluginSettings[plugin.Meta.Key]
+		view.Inherited = !independent
+		if independent {
+			view.Settings = values
+			if view.Settings == nil {
+				view.Settings = map[string]any{}
+			}
+		}
+		if derived, deriveErr := jsplugin.DefaultRegistry.ValidateSettingsChange(plugin.Meta.Key, view.Settings); deriveErr != nil {
+			view.SettingsError = deriveErr.Error()
+		} else {
+			view.DerivedModels = settingsDerivedModels(plugin.Meta.Key, derived.Meta.Models)
+		}
+	}
+	common.ApiSuccess(c, view)
+}
+
+func taskPluginSettingsChannel(c *gin.Context) (*model.Channel, error) {
+	raw := c.Query("channel_id")
+	if raw == "" {
+		return nil, nil
+	}
+	id, err := strconv.Atoi(raw)
+	if err != nil || id <= 0 {
+		return nil, fmt.Errorf("invalid channel id")
+	}
+	channel, err := model.GetChannelById(id, false)
+	if err != nil {
+		return nil, err
+	}
+	if (channel.Type != 60 && channel.Type != 61) || !channel.GetSetting().BindsTaskPlugin(c.Param("key")) {
+		return nil, fmt.Errorf("channel is not bound to this task plugin")
+	}
+	return channel, nil
 }
 
 type taskPluginSettingsRequest struct {
@@ -94,6 +139,38 @@ func PutTaskPluginSettings(c *gin.Context) {
 	}
 	if base.Meta.Settings == nil {
 		common.ApiErrorMsg(c, "this plugin does not accept settings")
+		return
+	}
+	channel, channelErr := taskPluginSettingsChannel(c)
+	if channelErr != nil {
+		common.ApiError(c, channelErr)
+		return
+	}
+	if channel != nil {
+		config := channel.GetSetting()
+		if config.TaskPluginSettings == nil {
+			config.TaskPluginSettings = map[string]map[string]any{}
+		}
+		if request.Reset {
+			delete(config.TaskPluginSettings, key)
+		} else {
+			if request.Settings == nil {
+				request.Settings = map[string]any{}
+			}
+			if _, err := jsplugin.DefaultRegistry.ValidateSettingsChange(key, request.Settings); err != nil {
+				common.ApiError(c, err)
+				return
+			}
+			config.TaskPluginSettings[key] = request.Settings
+		}
+		// Update only settings under a row lock so concurrent channel edits
+		// cannot overwrite unrelated fields or another plugin's configuration.
+		if err := model.UpdateChannelTaskPluginSettings(channel.Id, key, request.Settings, request.Reset); err != nil {
+			common.ApiError(c, err)
+			return
+		}
+		model.InitChannelCache()
+		GetTaskPluginSettings(c)
 		return
 	}
 	next := setting.GetTaskPluginSettings()
@@ -128,7 +205,7 @@ func PutTaskPluginSettings(c *gin.Context) {
 	}
 	model.InvalidatePricingCache()
 	logger.LogDebug(c, "task_plugin subsystem=settings event=saved plugin=%q configured=%t", key, !request.Reset)
-	common.ApiSuccess(c, newTaskPluginSettingsView(plugin))
+	common.ApiSuccess(c, newTaskPluginSettingsView(plugin.ForChannel(0)))
 }
 
 type taskPluginUpstreamModelsRequest struct {

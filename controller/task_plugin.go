@@ -733,6 +733,9 @@ func syncTaskPluginsOnceContext(ctx context.Context) error {
 	started := time.Now()
 	taskPluginSyncState.Lock()
 	defer taskPluginSyncState.Unlock()
+	if err := model.RefreshTaskPluginChannelSettings(); err != nil {
+		return err
+	}
 	databaseSnapshot, err := model.GetTaskPluginSyncSnapshot()
 	if err != nil {
 		syncErr := fmt.Errorf("sync task plugins: %w", err)

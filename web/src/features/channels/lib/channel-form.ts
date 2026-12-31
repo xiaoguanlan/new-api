@@ -209,6 +209,7 @@ export const channelFormSchema = z
     base_url: z.string().optional(),
     task_plugin_key: z.string().optional(),
     task_extend_plugin_keys: z.array(z.string()).optional(),
+    task_plugin_settings: z.record(z.string(), z.record(z.string(), z.unknown())).optional(),
     key: z.string(),
     openai_organization: z.string().optional(),
     models: z.string().min(1, ERROR_MESSAGES.REQUIRED_MODELS),
@@ -503,6 +504,7 @@ export function transformChannelToFormDefaults(
 ): ChannelFormValues {
   // Parse channel extra settings from setting field
   let extraSettings = {
+    task_plugin_settings: {} as Record<string, Record<string, unknown>>,
     task_plugin_key: '',
     task_extend_plugin_keys: [] as string[],
     force_format: false,
@@ -525,6 +527,7 @@ export function transformChannelToFormDefaults(
         parsed.http2_connection_shards
       )
       extraSettings = {
+        task_plugin_settings: parsed.task_plugin_settings ?? {},
         task_plugin_key: parsed.task_plugin_key || '',
         task_extend_plugin_keys: readTaskExtendPluginKeys(channel.type, parsed),
         force_format: parsed.force_format || false,
@@ -658,6 +661,7 @@ export function transformChannelToFormDefaults(
  */
 export function buildSettingJSON(formData: ChannelFormValues): string {
   const settingObj: Record<string, unknown> = {
+    task_plugin_settings: Object.fromEntries(Object.entries(formData.task_plugin_settings ?? {}).filter(([key]) => formData.type === CHANNEL_TYPE_TASK_PLUGIN ? key === formData.task_plugin_key : formData.type === CHANNEL_TYPE_NEW_API && Boolean(formData.task_extend_plugin_keys?.includes(key)))),
     task_plugin_key:
       formData.type === CHANNEL_TYPE_TASK_PLUGIN
         ? formData.task_plugin_key?.trim() || ''

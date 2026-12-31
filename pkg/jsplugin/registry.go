@@ -294,8 +294,10 @@ type RequestParameter struct {
 }
 
 type LoadedPlugin struct {
-	Meta   Meta
-	Engine *Engine
+	ChannelPlugins map[int]*LoadedPlugin
+	GlobalPlugin   *LoadedPlugin
+	Meta           Meta
+	Engine         *Engine
 	// Settings is the administrator configuration this plugin currently runs
 	// with. It is empty for a plugin without meta.settings. Hooks receive a
 	// JSON copy as ctx.settings; Meta already reflects its derivation.
@@ -357,8 +359,9 @@ type Registry struct {
 	// settings holds the administrator configuration per plugin key. It is
 	// applied to both layers whenever a generation is prepared, so a plugin
 	// update keeps the settings the administrator already saved.
-	settings       map[string]map[string]any
-	settingsErrors map[string]string
+	settings        map[string]map[string]any
+	channelSettings map[int]map[string]map[string]any
+	settingsErrors  map[string]string
 	// effectiveFactory and effectiveOverride are the layers after settings
 	// derivation: what the published generation and the administration views
 	// read. factory and override stay the compiled base plugins.
@@ -828,6 +831,8 @@ func (r *Registry) prepareGeneration(
 	// Settings are applied here, on every generation, so a plugin's derived
 	// models and usage metadata stay consistent with what its hooks receive.
 	derivedFactory, derivedOverride, settingsErrors := derivePluginsWithSettings(factory, override, r.settings)
+	deriveChannelPlugins(factory, derivedFactory, r.channelSettings, settingsErrors)
+	deriveChannelPlugins(override, derivedOverride, r.channelSettings, settingsErrors)
 	factory, override = derivedFactory, derivedOverride
 	r.settingsErrors = settingsErrors
 	// The derived layers are what the administration views describe. They are

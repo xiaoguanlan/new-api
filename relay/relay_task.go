@@ -30,6 +30,7 @@ import (
 )
 
 type TaskSubmitResult struct {
+	PluginConfiguration []byte
 	UpstreamTaskID string
 	TaskData       []byte
 	ClientResponse any
@@ -429,6 +430,7 @@ func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitRe
 		Quota:          billedQuota,
 		Immediate:      parsed.Immediate,
 		PluginState:    parsed.PluginState,
+		PluginConfiguration: parsed.PluginConfiguration,
 	}, nil
 }
 

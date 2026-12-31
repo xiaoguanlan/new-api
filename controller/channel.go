@@ -560,6 +560,18 @@ func validateChannel(channel *model.Channel, isAdd bool) error {
 	}
 
 	setting := channel.GetSetting()
+	for key, values := range setting.TaskPluginSettings {
+		if (channel.Type != constant.ChannelTypeNewAPI && channel.Type != constant.ChannelTypeTaskPlugin) || !setting.BindsTaskPlugin(key) {
+			return fmt.Errorf("channel is not bound to this task plugin")
+		}
+		base, ok := jsplugin.DefaultRegistry.BasePlugin(key)
+		if !ok {
+			return fmt.Errorf("task plugin %q is not registered", key)
+		}
+		if err := jsplugin.ValidatePluginSettings(base, values); err != nil {
+			return err
+		}
+	}
 	if channel.Type != constant.ChannelTypeNewAPI && len(setting.TaskExtendPluginKeys) > 0 {
 		return fmt.Errorf("task_extend_plugin_keys is only supported on New API channels")
 	}

@@ -1,6 +1,7 @@
 package plugins_test
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
@@ -17,6 +18,65 @@ func newMeaiccPlugin(t *testing.T) *jsplugin.LoadedPlugin {
 	plugin, err := jsplugin.NewRegistry().RegisterFactory(source, jsplugin.Options{Key: "meaicc"})
 	require.NoError(t, err)
 	return plugin
+}
+
+func TestMeaiccReferenceRulesValidateMeasuredClipsAndOverrides(t *testing.T) {
+	plugin := newMeaiccPlugin(t)
+	for _, tc := range []struct {
+		name string
+		videos []float64
+		audio float64
+		rules map[string]any
+		wantError string
+	}{
+		{name:"lower boundary", videos:[]float64{2}},
+		{name:"upper boundary", videos:[]float64{15}},
+		{name:"sum boundary and separate audio", videos:[]float64{6,9}, audio:15},
+		{name:"short clip rejected", videos:[]float64{1.999}, wantError:"duration must be between"},
+		{name:"long clip rejected", videos:[]float64{15.001}, wantError:"duration must be between"},
+		{name:"aggregate rejected", videos:[]float64{8,8}, wantError:"total duration"},
+		{name:"model override permits longer input", videos:[]float64{20}, rules:map[string]any{"video":map[string]any{"maxSeconds":25,"totalSeconds":30}}},
+		{name:"model disables video", videos:[]float64{5}, rules:map[string]any{"video":map[string]any{"enabled":false}}, wantError:"disabled"},
+		{name:"model count limit", videos:[]float64{5,5}, rules:map[string]any{"video":map[string]any{"maxCount":1}}, wantError:"Too many"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			settings := map[string]any{"models":[]any{map[string]any{"name":"custom","upstream":"vendor-720","resolution":"720p","reference_media":tc.rules}}}
+			urls := make([]any,0,len(tc.videos))
+			measurements := make([]any,0,len(tc.videos)+1)
+			for i, seconds := range tc.videos {
+				urls=append(urls,fmt.Sprintf("https://cdn.example/%d.mp4",i))
+				measurements=append(measurements,map[string]any{"kind":"video","duration":seconds,"size":100})
+			}
+			body:=map[string]any{"prompt":"cat","videos":urls,"seconds":5}
+			if tc.audio>0 { body["audio_url"]="https://cdn.example/a.mp3"; measurements=append(measurements,map[string]any{"kind":"audio","duration":tc.audio,"size":100}) }
+			value,err:=plugin.Engine.Call(t.Context(),"extractUsage",map[string]any{"model":"custom","settings":settings,"requestBody":body,"referenceMedia":measurements})
+			if tc.wantError!="" { require.ErrorContains(t,err,tc.wantError); return }
+			require.NoError(t,err)
+			facts:=value.(map[string]any)
+			total:=0.0
+			for _,seconds:=range tc.videos { total+=seconds }
+			assert.InDelta(t,total,facts["input_video_seconds"],1e-9)
+			assert.InDelta(t,tc.audio,facts["input_audio_seconds"],1e-9)
+		})
+	}
+	_,err:=plugin.Engine.Call(t.Context(),"extractUsage",map[string]any{"model":"seedance-2.5","settings":meaiccCatalogueSettings(),"requestBody":map[string]any{"prompt":"cat","video_url":"https://cdn.example/clip.mp4"}})
+	require.ErrorContains(t,err,"server verification")
+	_,err=plugin.Engine.Call(t.Context(),"applySettings",map[string]any{"reference_media":map[string]any{"video":map[string]any{"minSeconds":16,"maxSeconds":15}}})
+	require.ErrorContains(t,err,"Invalid reference duration")
+}
+
+func TestMeaiccURLSnapshotsAndMultipartReferencesArePreserved(t *testing.T) {
+	plugin:=newMeaiccPlugin(t)
+	ctx:=map[string]any{"baseUrl":"https://api.meaicc.com","apiKey":"secret","model":"seedance-2.5","settings":meaiccCatalogueSettings(),"requestBody":map[string]any{"prompt":"cat","seconds":5,"metadata":map[string]any{"input":map[string]any{"media":[]any{map[string]any{"type":"reference_video","url":"https://origin.example/clip.mp4"}}}}},"referenceMedia":[]any{map[string]any{"kind":"video","size":100,"duration":10,"url":"https://gateway.example/frozen","path":[]any{"metadata","input","media",0,"url"}}}}
+	submit:=callMeaicc(t,plugin,"buildSubmitRequest",ctx)
+	body:=submit["body"].(map[string]any)
+	entry:=body["metadata"].(map[string]any)["input"].(map[string]any)["media"].([]any)[0].(map[string]any)
+	assert.Equal(t,"https://gateway.example/frozen",entry["url"])
+	assert.NotContains(t,body,"referenceMedia")
+	original:=ctx["requestBody"].(map[string]any)["metadata"].(map[string]any)["input"].(map[string]any)["media"].([]any)[0].(map[string]any)
+	assert.Equal(t,"https://origin.example/clip.mp4",original["url"])
+	_,err:=callMeaiccPath(t,plugin,[]string{"protocols","openai_video","decodeRequest"},map[string]any{"model":"seedance-2.5","settings":meaiccCatalogueSettings(),"body":map[string]any{"kind":"multipart","fields":map[string]any{"model":[]any{"seedance-2.5"},"prompt":[]any{"cat"}},"files":[]any{map[string]any{"field":"videos","ref":"request_file:videos","filename":"clip.mp4","mimeType":"video/mp4"}}}})
+	require.NoError(t,err)
 }
 
 func callMeaicc(t *testing.T, plugin *jsplugin.LoadedPlugin, hook string, args ...any) map[string]any {
@@ -362,6 +422,7 @@ func TestMeaiccMultipartSubmitReplacesModelPart(t *testing.T) {
 			"resolution": "480p",
 		},
 		"files":    []any{map[string]any{"ref": "request_file:input_reference", "field": "input_reference", "filename": "first.png"}},
+        "referenceMedia": []any{map[string]any{"kind":"image", "fileRef":"request_file:input_reference", "size":100}},
 		"settings": meaiccCatalogueSettings(),
 	})
 	assert.Equal(t, "multipart", submit["bodyType"])
@@ -396,17 +457,22 @@ func TestMeaiccCompletionUsageReadsUpstreamResolution(t *testing.T) {
 func TestMeaiccInputMediaUsageIsSummedWithOutputUsage(t *testing.T) {
 	plugin := newMeaiccPlugin(t)
 
-	usage := meaiccUsage(t, plugin, "seedance-2.5", map[string]any{
-		"prompt":          "a cat",
-		"seconds":         8,
-		"input_reference": "https://cdn.example/first.png",
-		"images":          []any{"https://cdn.example/second.png"},
-		"video_url":       "https://cdn.example/reference.mp4",
-		"audio_url":       "https://cdn.example/reference.mp3",
-	})
+    usage := callMeaicc(t, plugin, "extractUsage", map[string]any{
+        "model":"seedance-2.5", "settings":meaiccCatalogueSettings(),
+        "requestBody": map[string]any{
+            "prompt":"a cat", "seconds":8,
+            "input_reference":"https://cdn.example/first.png", "images":[]any{"https://cdn.example/second.png"},
+            "video_url":"https://cdn.example/reference.mp4", "audio_url":"https://cdn.example/reference.mp3",
+        },
+        "referenceMedia": []any{
+            map[string]any{"kind":"image", "size":100}, map[string]any{"kind":"image", "size":100},
+            map[string]any{"kind":"video", "size":100, "duration":12.5},
+            map[string]any{"kind":"audio", "size":100, "duration":4.25},
+        },
+    })
 	assert.Equal(t, float64(2), usage["input_images"])
-	assert.Equal(t, float64(3600), usage["input_video_seconds"])
-	assert.Equal(t, float64(3600), usage["input_audio_seconds"])
+	assert.Equal(t, 12.5, usage["input_video_seconds"])
+	assert.Equal(t, 4.25, usage["input_audio_seconds"])
 	assert.Equal(t, float64(8), usage["seconds"])
 
 	facts := callMeaicc(t, plugin, "extractUsageOnComplete", map[string]any{}, map[string]any{"status": "SUCCESS"}, map[string]any{
@@ -439,11 +505,11 @@ func TestMeaiccInputMediaUsageIsBoundedAndKeepsReservationOnInvalidCompletion(t 
 	for i := range images {
 		images[i] = "image.png"
 	}
-	usage := meaiccUsage(t, plugin, "seedance-2.5", map[string]any{
-		"prompt": "a cat",
-		"images": images,
-	})
-	assert.Equal(t, float64(128), usage["input_images"])
+    _, err := plugin.Engine.Call(t.Context(), "extractUsage", map[string]any{
+        "model":"seedance-2.5", "settings":meaiccCatalogueSettings(),
+        "requestBody":map[string]any{"prompt":"a cat", "images":images},
+    })
+    require.ErrorContains(t, err, "Too many reference image")
 
 	facts := callMeaicc(t, plugin, "extractUsageOnComplete", map[string]any{}, map[string]any{"status": "SUCCESS"}, map[string]any{
 		"model":   "cc-sd2.5-720",

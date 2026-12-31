@@ -84,6 +84,7 @@ type TaskAdaptor interface {
 // TaskSubmitResponse is the transport-independent result of parsing an
 // upstream task submission. Parsing must not write to the client response.
 type TaskSubmitResponse struct {
+	PluginConfiguration []byte
 	UpstreamTaskID string
 	TaskData       []byte
 	ClientResponse any

@@ -1,5 +1,7 @@
 package dto
 
+import kitdto "github.com/QuantumNous/new-api/relaykit/dto"
+
 type ChannelPinSource string
 
 const (
@@ -43,6 +45,9 @@ const (
 )
 
 type ChannelFilter struct {
+	// AcceptChannel applies request-specific plugin capabilities after the
+	// ordinary channel identity checks. It must not perform network I/O.
+	AcceptChannel          func(int, int, kitdto.ChannelSettings, string) bool
 	Kind                   ChannelFilterKind
 	RequestPath            string
 	TaskPluginKey          string

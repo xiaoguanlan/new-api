@@ -10,10 +10,67 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/pkg/jsplugin"
+	kitdto "github.com/QuantumNous/new-api/relaykit/dto"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 	"gorm.io/gorm/schema"
 )
+
+// RefreshTaskPluginChannelSettings publishes settings from the existing text
+// column. Query all channels so disabled channels can still finish old tasks.
+func RefreshTaskPluginChannelSettings() error {
+	var channels []Channel
+	if err := DB.Select("id", "type", "setting").Where("type IN ?", []int{60, 61}).Find(&channels).Error; err != nil {
+		return err
+	}
+	settings := map[int]map[string]map[string]any{}
+	for _, channel := range channels {
+		config := kitdto.ChannelSettings{}
+		if channel.Setting != nil && *channel.Setting != "" {
+			if err := common.UnmarshalJsonStr(*channel.Setting, &config); err != nil { return err }
+		}
+		for key, values := range config.TaskPluginSettings {
+			if !config.BindsTaskPlugin(key) {
+				continue
+			}
+			if settings[channel.Id] == nil {
+				settings[channel.Id] = map[string]map[string]any{}
+			}
+			if values == nil {
+				values = map[string]any{}
+			}
+			settings[channel.Id][key] = values
+		}
+	}
+	return jsplugin.DefaultRegistry.ResetChannelSettings(settings)
+}
+
+func UpdateChannelTaskPluginSettings(id int, key string, settings map[string]any, reset bool) error {
+	return DB.Transaction(func(tx *gorm.DB) error {
+		var channel Channel
+		if err := lockForUpdate(tx).First(&channel, id).Error; err != nil {
+			return err
+		}
+		config := channel.GetSetting()
+		if (channel.Type != 60 && channel.Type != 61) || !config.BindsTaskPlugin(key) {
+			return errors.New("channel is not bound to this task plugin")
+		}
+		if config.TaskPluginSettings == nil {
+			config.TaskPluginSettings = map[string]map[string]any{}
+		}
+		if reset {
+			delete(config.TaskPluginSettings, key)
+		} else {
+			if settings == nil {
+				settings = map[string]any{}
+			}
+			config.TaskPluginSettings[key] = settings
+		}
+		channel.SetSetting(config)
+		return tx.Model(&Channel{}).Where("id = ?", id).Update("setting", channel.Setting).Error
+	})
+}
 
 type TaskPluginChannelRef struct {
 	Id   int    `json:"id"`

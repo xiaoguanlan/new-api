@@ -108,6 +108,7 @@ const maxTaskArtifacts = 64
 const maxTaskPluginPersistedJSONBytes = 1 << 20
 
 type TaskAdaptor struct {
+	referenceMedia []service.ReferenceMedia
 	plugin         *pluginruntime.LoadedPlugin
 	info           *relaycommon.RelayInfo
 	submit         *requestDescriptor
@@ -123,13 +124,20 @@ type TaskAdaptor struct {
 }
 
 func New(plugin *pluginruntime.LoadedPlugin) *TaskAdaptor { return &TaskAdaptor{plugin: plugin} }
-func (a *TaskAdaptor) Init(info *relaycommon.RelayInfo)   { a.info = info }
+func (a *TaskAdaptor) Init(info *relaycommon.RelayInfo) {
+	a.info = info
+	if info != nil && info.HasChannelMeta() {
+		a.plugin = a.plugin.ForChannel(info.ChannelId)
+	}
+}
 
 func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycommon.RelayInfo) *dto.TaskError {
 	if pinnedValue, exists := c.Get(pluginruntime.ContextKeyPinnedEndpoint); exists {
-		if pinned, ok := pinnedValue.(pluginruntime.PinnedEndpoint); ok && pinned.Plugin == a.plugin {
+		if pinned, ok := pinnedValue.(pluginruntime.PinnedEndpoint); ok && pinned.Plugin.Meta.Key == a.plugin.Meta.Key {
 			if protocolValue, present := c.Get(pluginruntime.ContextKeyProtocolRequest); present {
 				if protocolContext, valid := protocolValue.(pluginruntime.ProtocolRequestContext); valid {
+					protocolContext.Settings = a.plugin.Settings
+					protocolContext.UpstreamModel = info.UpstreamModelName
 					resolvedValue, requestBodyText, callErr := a.plugin.Engine.CallPathWithMemberJSON(
 						context.WithoutCancel(c.Request.Context()), 0, a.plugin.Meta.JSONTextMember("requestBody"),
 						"protocols", []string{pinned.Protocol, "decodeRequest"}, protocolContext.JSValueFor(a.plugin.Meta),
@@ -585,6 +593,11 @@ func (a *TaskAdaptor) ParseResponse(c *gin.Context, resp *http.Response, info *r
 		TaskData:       taskData,
 		PluginState:    pluginState,
 	}
+	if a.plugin.Meta.Settings != nil {
+		usageSchema, _ := a.plugin.Meta.UsageForModels(info.UpstreamModelName, info.OriginModelName)
+		response.PluginConfiguration, err = common.Marshal(map[string]any{"settings": a.plugin.Settings, "usageSchema": usageSchema})
+		if err != nil { return nil, service.TaskErrorWrapperLocal(err, "plugin_configuration_invalid", http.StatusBadGateway) }
+	}
 	logger.LogDebug(c, "task_plugin subsystem=adaptor event=parse_submit_complete plugin=%q status=%d task_data_bytes=%d immediate=%t elapsed_ms=%d",
 		a.plugin.Meta.Key, resp.StatusCode, len(taskData), parsed.Immediate != nil, time.Since(started).Milliseconds())
 	if parsed.Immediate == nil {
@@ -605,6 +618,7 @@ func (a *TaskAdaptor) ParseResponse(c *gin.Context, resp *http.Response, info *r
 		Properties: model.Properties{OriginModelName: info.OriginModelName, UpstreamModelName: info.UpstreamModelName}}
 	task.PrivateData.UpstreamTaskID = parsed.TaskID
 	task.PrivateData.PluginState = pluginState
+	task.PrivateData.PluginConfiguration = response.PluginConfiguration
 	ctx, err := a.queryContext(task, info.ApiKey, info.ChannelBaseUrl, info.ChannelSetting.Proxy)
 	if err != nil {
 		logger.LogWarn(c, common.LogText("task plugin %s completion context failed; retaining reserved quota: %v", a.plugin.Meta.Key, err))
@@ -904,7 +918,7 @@ func (a *TaskAdaptor) ParseBatchResult(tasks []*model.Task, resp *http.Response,
 			if hookErr == nil {
 				upstreamModel, _ := itemCtx["upstreamModel"].(string)
 				originModel, _ := itemCtx["model"].(string)
-				a.applyCompletionUsageFacts(&info, facts, upstreamModel, originModel)
+				a.applyCompletionUsageFactsForContext(&info, facts, itemCtx, upstreamModel, originModel)
 			}
 		}
 		results[item.TaskID] = &service.BatchTaskResult{TaskInfo: info, Action: item.Action, SubmitTime: item.SubmitTime, StartTime: item.StartTime, FinishTime: item.FinishTime, Data: item.Data}
@@ -971,7 +985,7 @@ func (a *TaskAdaptor) ParseTaskResult(task *model.Task, resp *http.Response, bod
 		if hookErr == nil {
 			upstreamModel, _ := ctx["upstreamModel"].(string)
 			originModel, _ := ctx["model"].(string)
-			a.applyCompletionUsageFacts(result, facts, upstreamModel, originModel)
+			a.applyCompletionUsageFactsForContext(result, facts, ctx, upstreamModel, originModel)
 		}
 	}
 	taskStatus := model.TaskStatus(result.Status)
@@ -1008,6 +1022,20 @@ func (a *TaskAdaptor) applyCompletionUsageFacts(result *relaycommon.TaskInfo, fa
 		result.TotalTokens = positiveInt(totalTokens)
 	}
 	return nil
+}
+
+func (a *TaskAdaptor) applyCompletionUsageFactsForContext(result *relaycommon.TaskInfo, facts any, ctx map[string]any, models ...string) error {
+	if raw, exists := ctx["usageSchema"]; exists {
+		var schema map[string]pluginruntime.UsageFieldSchema
+		if err := convert(raw, &schema); err != nil { return err }
+		plugin := *a.plugin
+		plugin.Meta.UsageSchema = schema
+		plugin.Meta.UsageProfiles = nil
+		adaptor := *a
+		adaptor.plugin = &plugin
+		return adaptor.applyCompletionUsageFacts(result, facts, models...)
+	}
+	return a.applyCompletionUsageFacts(result, facts, models...)
 }
 
 func (a *TaskAdaptor) ConvertToOpenAIVideo(task *model.Task) ([]byte, error) {
@@ -1251,6 +1279,12 @@ func (a *TaskAdaptor) queryContext(task *model.Task, key, baseURL, proxy string)
 	if settings := a.plugin.ActiveSettings(); len(settings) > 0 {
 		ctx["settings"] = settings
 	}
+	if task != nil && len(task.PrivateData.PluginConfiguration) > 0 {
+		var snapshot map[string]any
+		if err := common.Unmarshal(task.PrivateData.PluginConfiguration, &snapshot); err != nil { return nil, fmt.Errorf("plugin configuration snapshot is invalid") }
+		ctx["settings"] = snapshot["settings"]
+		ctx["usageSchema"] = snapshot["usageSchema"]
+	}
 	return ctx, nil
 }
 
@@ -1437,6 +1471,9 @@ func (a *TaskAdaptor) requestDescriptor(ctx context.Context, hook string, args .
 }
 
 func (a *TaskAdaptor) buildSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*requestDescriptor, error) {
+	if err := a.prepareReferenceMedia(c, info); err != nil {
+		return nil, err
+	}
 	if a.submit != nil {
 		return a.submit, nil
 	}
@@ -1588,6 +1625,7 @@ func (a *TaskAdaptor) submitContext(c *gin.Context, info *relaycommon.RelayInfo)
 				}
 			}
 		}
+		slices.SortFunc(files, func(left, right map[string]any) int { return strings.Compare(left["ref"].(string), right["ref"].(string)) })
 		snapshot := routeRequest
 		a.routeRequest = &snapshot
 		a.requestHeaders = make(map[string]string, len(requestHeaders))
@@ -1616,6 +1654,9 @@ func (a *TaskAdaptor) submitContext(c *gin.Context, info *relaycommon.RelayInfo)
 	ctx["requestBody"] = requestBody
 	ctx["requestHeaders"] = requestHeaders
 	ctx["files"] = files
+	if a.referenceMedia != nil {
+		ctx["referenceMedia"] = jsonValue(a.referenceMedia)
+	}
 	ctx["action"] = info.Action
 	ctx["originTaskId"] = info.OriginTaskID
 	if info.TaskRelayInfo != nil && len(info.OriginTasks) > 0 {

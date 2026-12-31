@@ -25,6 +25,9 @@ var channel2advancedCustomConfig map[int]*kitdto.AdvancedCustomConfig
 var channelSyncLock sync.RWMutex
 
 func InitChannelCache() {
+	if err := RefreshTaskPluginChannelSettings(); err != nil {
+		common.SysError(fmt.Sprintf("refresh channel plugin settings: %v", err))
+	}
 	if !common.MemoryCacheEnabled {
 		InvalidatePricingCache()
 		rebuildTaskAliasView()

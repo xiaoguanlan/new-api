@@ -31,8 +31,9 @@ export type TierEntry = {
   enabled: boolean
 }
 
-export type ModelEntry = TierEntry & { name: string }
+export type ModelEntry = TierEntry & { name: string; reference_media?: Record<string, unknown> }
 export type FamilyEntry = {
+  reference_media?: Record<string, unknown>
   id: number
   name: string
   defaultResolution: string

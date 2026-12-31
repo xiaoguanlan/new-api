@@ -17,6 +17,9 @@ func SetRelayRouter(router *gin.Engine) {
 	router.Use(middleware.DecompressRequestMiddleware())
 	router.Use(middleware.BodyStorageCleanup()) // 清理请求体存储
 	router.Use(middleware.StatsMiddleware())
+	// Provider retrieval uses a short-lived, unguessable capability URL.
+	router.GET("/v1/reference-media/:id", controller.GetReferenceMedia)
+	router.HEAD("/v1/reference-media/:id", controller.GetReferenceMedia)
 	// https://platform.openai.com/docs/api-reference/introduction
 	modelsRouter := router.Group("/v1/models")
 	modelsRouter.Use(middleware.RouteTag("relay"))

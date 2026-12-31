@@ -23,6 +23,8 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 import { CopyButton } from '@/components/copy-button'
+import { ConfirmDialog } from '@/components/confirm-dialog'
+import { Dialog } from '@/components/dialog'
 import { StaticDataTable } from '@/components/data-table'
 import { EmptyState } from '@/components/empty-state'
 import { ErrorState } from '@/components/error-state'
@@ -72,6 +74,7 @@ import { ModelUpdatePreview } from './model-update-preview'
 
 type TaskPluginSettingsPanelProps = {
   pluginKey: string
+  channelId?: number
 }
 
 type SettingsDraft = Record<string, unknown>
@@ -123,6 +126,7 @@ function readModels(value: unknown): ModelEntry[] {
       id: nextRowId(),
       ...readSyncFields(item),
       name: String(item.name ?? ''),
+      reference_media: item.reference_media as Record<string, unknown> | undefined,
       upstream: String(item.upstream ?? ''),
       resolution: String(item.resolution ?? ''),
       description: String(item.description ?? ''),
@@ -154,6 +158,7 @@ function readFamilies(value: unknown): FamilyEntry[] {
     families.push({
       id: nextRowId(),
       name: String(item.name ?? ''),
+      reference_media: item.reference_media as Record<string, unknown> | undefined,
       defaultResolution: String(item.defaultResolution ?? ''),
       minSeconds: readOptionalNumber(item.minSeconds),
       maxSeconds: readOptionalNumber(item.maxSeconds),
@@ -168,6 +173,7 @@ function toModels(entries: ModelEntry[]): Record<string, unknown>[] {
     .filter((entry) => entry.name.trim() && entry.upstream.trim())
     .map((entry) => ({
       name: entry.name.trim(),
+      ...(entry.reference_media ? { reference_media: entry.reference_media } : {}),
       ...syncFields(entry),
       upstream: entry.upstream.trim(),
       ...(entry.resolution.trim()
@@ -185,6 +191,7 @@ function toFamilies(entries: FamilyEntry[]): Record<string, unknown>[] {
     .filter((entry) => entry.name.trim())
     .map((entry) => ({
       name: entry.name.trim(),
+      ...(entry.reference_media ? { reference_media: entry.reference_media } : {}),
       ...(enabledDefaultResolution(entry).trim()
         ? { defaultResolution: enabledDefaultResolution(entry).trim() }
         : {}),
@@ -217,9 +224,30 @@ function fieldLabel(
 }
 
 export function TaskPluginSettingsPanel(props: TaskPluginSettingsPanelProps) {
+  const { t } = useTranslation()
+  const [scope, setScope] = useState(props.channelId ? String(props.channelId) : '')
+  const [pendingScope, setPendingScope] = useState<string | null>(null)
+  const [dirty, setDirty] = useState(false)
+  const channelsQuery = useQuery({
+    queryKey: ['task-plugin-settings-scopes', props.pluginKey],
+    enabled: props.pluginKey === 'meaicc' && !props.channelId,
+    queryFn: async () => {
+      const channels = []
+      for (let page = 1; ; page++) {
+        const response = await getChannels({ p: page, page_size: 100 })
+        const items = response.data?.items ?? []
+        channels.push(...items.filter((channel) => {
+          const settings = parseChannelSettings(channel.setting)
+          return settings?.task_plugin_key === props.pluginKey || settings?.task_extend_plugin_keys?.includes(props.pluginKey)
+        }))
+        if (items.length < 100) break
+      }
+      return channels
+    },
+  })
   const settingsQuery = useQuery({
-    queryKey: ['task-plugin-settings', props.pluginKey],
-    queryFn: () => getTaskPluginSettings(props.pluginKey),
+    queryKey: ['task-plugin-settings', props.pluginKey, scope],
+    queryFn: () => scope ? getTaskPluginSettings(props.pluginKey, Number(scope)) : getTaskPluginSettings(props.pluginKey),
   })
 
   if (settingsQuery.isPending) return <LoadingState />
@@ -233,11 +261,28 @@ export function TaskPluginSettingsPanel(props: TaskPluginSettingsPanelProps) {
   }
   if (!settingsQuery.data) return <EmptyState />
   return (
-    <TaskPluginSettingsEditor key={props.pluginKey} view={settingsQuery.data} />
+    <div className='space-y-4'>
+      {props.pluginKey === 'meaicc' && !props.channelId && (
+        <div className='space-y-1'>
+          <Label>{t('Configuration scope')}</Label>
+          <Combobox aria-label={t('Configuration scope')} value={scope || 'global'} options={[
+            { value: 'global', label: t('Global defaults') },
+            ...(channelsQuery.data ?? []).map((channel) => ({ value: String(channel.id), label: channel.name })),
+          ]} onValueChange={(value) => {
+            const next = value === 'global' ? '' : value ?? ''
+            if (next === scope) return
+            if (dirty) setPendingScope(next)
+            else setScope(next)
+          }} />
+        </div>
+      )}
+      <TaskPluginSettingsEditor key={`${props.pluginKey}:${scope}`} view={settingsQuery.data} onDirtyChange={setDirty} />
+      <ConfirmDialog open={pendingScope !== null} onOpenChange={(open) => { if (!open) setPendingScope(null) }} title={t('Discard unsaved changes?')} desc={t('Switching configuration scope will discard unsaved changes.')} handleConfirm={() => { setScope(pendingScope ?? ''); setPendingScope(null); setDirty(false) }} />
+    </div>
   )
 }
 
-function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView }) {
+function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView; onDirtyChange: (dirty: boolean) => void }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const [draft, setDraft] = useState<SettingsDraft>(() => ({
@@ -264,14 +309,20 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView }) {
   const meaicc = props.view.plugin_key === 'meaicc'
   const [preview, setPreview] = useState(false)
   const [search, setSearch] = useState('')
+  const [independent, setIndependent] = useState(!props.view.inherited)
+  const [materialModel, setMaterialModel] = useState<{ kind: 'model' | 'family'; id: number } | null>(null)
+  const materialEntry = materialModel?.kind === 'model' ? models.find((entry) => entry.id === materialModel.id) : families.find((entry) => entry.id === materialModel?.id)
+  const materialSchema = props.view.schema?.fields.reference_media
   const saveMutation = useMutation({
     mutationFn: (next: { models: ModelEntry[]; families: FamilyEntry[] }) =>
       updateTaskPluginSettings(props.view.plugin_key, {
         ...draft,
         models: toModels(next.models),
         families: toFamilies(next.families),
-      }),
+      }, props.view.channel_id),
     onSuccess: (view) => {
+      props.onDirtyChange(false)
+      setIndependent(!view.inherited)
       setPreview(false)
       setDraft({ ...view.settings })
       setModels(readModels(view.settings.models))
@@ -283,8 +334,10 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView }) {
   })
 
   const resetMutation = useMutation({
-    mutationFn: () => resetTaskPluginSettings(props.view.plugin_key),
+    mutationFn: () => resetTaskPluginSettings(props.view.plugin_key, props.view.channel_id),
     onSuccess: (view) => {
+      props.onDirtyChange(false)
+      setIndependent(!view.inherited)
       setDraft({ ...view.settings })
       setModels(readModels(view.settings.models))
       setFamilies(readFamilies(view.settings.families))
@@ -302,8 +355,10 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView }) {
         ...draft,
         models: [],
         families: [],
-      }),
+      }, props.view.channel_id),
     onSuccess: (view) => {
+      props.onDirtyChange(false)
+      setIndependent(true)
       setDraft({ ...view.settings })
       setModels([])
       setFamilies([])
@@ -329,7 +384,7 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView }) {
   )
   const [chosenChannel, setSyncChannel] = useState('')
   const syncChannel =
-    chosenChannel ||
+    (props.view.channel_id ? String(props.view.channel_id) : chosenChannel) ||
     (meaicc && channels.length === 1 ? String(channels[0]?.id ?? '') : '')
   const channel = Number(syncChannel)
   const catalogKey = ['plugin-catalog', props.view.plugin_key, channel]
@@ -432,7 +487,7 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView }) {
       .includes(search.trim().toLowerCase())
   )
   const extraFields = Object.entries(props.view.schema?.fields ?? {}).filter(
-    ([name]) => name !== 'models' && name !== 'families'
+    ([name]) => name !== 'models' && name !== 'families' && !(meaicc && ['input_images_enabled', 'input_videos_enabled', 'input_audios_enabled'].includes(name))
   )
 
   const addSyncedModel = (upstream: string) => {
@@ -443,7 +498,18 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView }) {
   }
 
   return (
-    <div className='space-y-6'>
+    <div className='space-y-6' onChangeCapture={() => props.onDirtyChange(true)} onClickCapture={(event) => { if ((event.target as Element).closest('button')) props.onDirtyChange(true) }}>
+      {props.view.channel_id && (
+        <div className='flex flex-wrap items-center gap-2'>
+          <Badge>{independent ? t('Independent configuration') : t('Inherit global configuration')}</Badge>
+          {!independent && <>
+            <Button type='button' variant='outline' onClick={() => { setIndependent(true); props.onDirtyChange(true) }}>{t('Copy global configuration')}</Button>
+            <Button type='button' variant='outline' onClick={() => { setIndependent(true); setModels([]); setFamilies([]); props.onDirtyChange(true) }}>{t('Start with empty configuration')}</Button>
+          </>}
+          {independent && <Button type='button' variant='outline' disabled={busy} onClick={() => resetMutation.mutate()}>{t('Restore global inheritance')}</Button>}
+        </div>
+      )}
+      <fieldset className='min-w-0 space-y-6' disabled={Boolean(props.view.channel_id && !independent)}>
       {props.view.settings_error && (
         <div className='border-destructive/40 bg-destructive/5 text-destructive rounded-lg border p-3 text-sm'>
           {t('Stored settings could not be applied: {{error}}', {
@@ -473,7 +539,7 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView }) {
                 label: channel.name,
               }))}
               value={syncChannel}
-              disabled={syncMutation.isPending}
+              disabled={syncMutation.isPending || Boolean(props.view.channel_id)}
               onValueChange={(value) => {
                 setSyncChannel(value ?? '')
                 setSearch('')
@@ -764,6 +830,7 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView }) {
                     </Button>
                   </TableCell>
                   <TableCell className='text-right'>
+                    {meaicc && materialSchema && <Button type='button' variant='ghost' size='sm' onClick={() => setMaterialModel({ kind: 'model', id: entry.id })}>{t('Reference material settings')}</Button>}
                     <Button
                       type='button'
                       variant='ghost'
@@ -816,6 +883,7 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView }) {
           <div className='space-y-4'>
             {families.map((family) => (
               <div key={family.id} className='space-y-3 rounded-lg border p-3'>
+                {meaicc && materialSchema && <Button type='button' variant='outline' size='sm' onClick={() => setMaterialModel({ kind: 'family', id: family.id })}>{t('Reference material settings')}</Button>}
                 <div className='flex flex-wrap items-end gap-2'>
                   <div className='min-w-40 flex-1 space-y-1'>
                     <Label>{t('Family model')}</Label>
@@ -1141,6 +1209,23 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView }) {
           {t('Save')}
         </Button>
       </div>
+      </fieldset>
+      {materialModel && materialEntry && materialSchema && <Dialog open onOpenChange={(open) => { if (!open) setMaterialModel(null) }} title={`${t('Reference material settings')} · ${materialEntry.name}`} contentClassName='sm:max-w-2xl'>
+        <div className='max-h-[65vh] overflow-y-auto space-y-4'>
+          <p className='text-muted-foreground text-sm'>{t('Empty values inherit the channel or global reference rules.')}</p>
+          <SettingsScalarField name='reference_media' field={materialSchema} value={materialEntry.reference_media} inherited={draft.reference_media} onChange={(value) => {
+            props.onDirtyChange(true)
+            const reference_media = value as Record<string, unknown>
+            if (materialModel.kind === 'model') setModels((current) => current.map((entry) => entry.id === materialModel.id ? { ...entry, reference_media } : entry))
+            else setFamilies((current) => current.map((entry) => entry.id === materialModel.id ? { ...entry, reference_media } : entry))
+          }} />
+          <Button type='button' variant='outline' onClick={() => {
+            props.onDirtyChange(true)
+            if (materialModel.kind === 'model') setModels((current) => current.map((entry) => entry.id === materialModel.id ? { ...entry, reference_media: undefined } : entry))
+            else setFamilies((current) => current.map((entry) => entry.id === materialModel.id ? { ...entry, reference_media: undefined } : entry))
+          }}>{t('Reset to defaults')}</Button>
+        </div>
+      </Dialog>}
     </div>
   )
 }
@@ -1150,11 +1235,20 @@ function SettingsScalarField(props: {
   field: TaskPluginSettingsField
   value: unknown
   onChange: (value: unknown) => void
+  inherited?: unknown
 }) {
   const { t, i18n } = useTranslation()
   const label = fieldLabel(props.field, props.name, i18n.language)
+  const inherited = props.inherited && typeof props.inherited === 'object' ? props.inherited as Record<string, unknown> : {}
+  if (props.field.type === 'object') {
+    const value = props.value && typeof props.value === 'object' ? props.value as Record<string, unknown> : {}
+    return <fieldset className='space-y-3 rounded-lg border p-3'>
+      <legend className='px-1 text-sm font-medium'>{label}</legend>
+      {Object.entries(props.field.fields ?? {}).map(([name, field]) => <SettingsScalarField key={name} name={name} field={field} value={value[name]} inherited={inherited[name]} onChange={(next) => props.onChange({ ...value, [name]: next })} />)}
+    </fieldset>
+  }
   if (props.field.type === 'boolean') {
-    const checked = props.value === true
+    const checked = (props.value ?? props.inherited ?? props.field.default) === true
     return (
       <div className='flex items-center justify-between gap-2'>
         <Label>{label}</Label>
@@ -1196,6 +1290,7 @@ function SettingsScalarField(props: {
           min={props.field.minimum}
           max={props.field.maximum}
           value={typeof props.value === 'number' ? String(props.value) : ''}
+          placeholder={String(props.inherited ?? props.field.default ?? '')}
           onChange={(event) => {
             const text = event.target.value.trim()
             props.onChange(text === '' ? undefined : Number(text))

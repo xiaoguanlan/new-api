@@ -89,6 +89,9 @@ func candidatePassesKindFilters(ch *Channel, exists bool, modelName string, kind
 }
 
 func channelMatchesFilter(ch *Channel, modelName string, filter dto.ChannelFilter) bool {
+	if filter.AcceptChannel != nil && !filter.AcceptChannel(ch.Id, ch.Type, ch.GetSetting(), ch.GetModelMapping()) {
+		return false
+	}
 	switch filter.Kind {
 	case dto.FilterRequestPath:
 		if filter.RequestPath == "" {

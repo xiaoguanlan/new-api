@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -25,6 +26,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	pluginruntime "github.com/QuantumNous/new-api/pkg/jsplugin"
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
+	kitdto "github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/gin-gonic/gin"
@@ -34,6 +36,51 @@ import (
 const contextKeyTaskPluginEndpointModel = "task_plugin_endpoint_model_request"
 
 const contextKeyTaskPluginEndpointSelection = "task_plugin_endpoint_channel_selection"
+
+func scopedTaskPluginChannelFilter(c *gin.Context, request pluginruntime.RouteRequestContext, candidates []pluginruntime.ProtocolBinding, clientModel string) func(int, int, kitdto.ChannelSettings, string) bool {
+	var results sync.Map
+	return func(id, channelType int, settings kitdto.ChannelSettings, mapping string) bool {
+		if cached, ok := results.Load(id); ok {
+			return cached.(bool)
+		}
+		for _, candidate := range candidates {
+			if !settings.BindsTaskPlugin(candidate.Plugin.Meta.Key) {
+				continue
+			}
+			if len(candidate.Plugin.ChannelPlugins) == 0 {
+				return true
+			}
+			scoped := candidate.Plugin.ForChannel(id)
+			mapped := clientModel
+			var aliases map[string]string
+			_ = common.UnmarshalJsonStr(mapping, &aliases)
+			seen := map[string]bool{}
+			for aliases[mapped] != "" && !seen[mapped] {
+				seen[mapped] = true
+				mapped = aliases[mapped]
+			}
+			if !slices.ContainsFunc(scoped.Meta.Models, func(name string) bool { return strings.EqualFold(name, clientModel) || strings.EqualFold(name, mapped) }) {
+				continue
+			}
+			ctx := pluginruntime.ProtocolRequestContext{RouteRequestContext: request, Protocol: candidate.Protocol, Operation: candidate.Operation.Name, Model: clientModel, UpstreamModel: mapped}
+			ctx.Settings = scoped.Settings
+			if body, ok := request.Body.(map[string]any); ok {
+				if value, ok := body["value"].(map[string]any); ok {
+					ctx.Stream, _ = value["stream"].(bool)
+				}
+			}
+			_, err := scoped.Engine.CallPath(c.Request.Context(), "protocols", []string{candidate.Protocol, "decodeRequest"}, ctx.JSValueFor(scoped.Meta))
+			if err == nil {
+				results.Store(id, true)
+				return true
+			}
+		}
+		pluginChannel := channelType == constant.ChannelTypeTaskPlugin || channelType == constant.ChannelTypeNewAPI && len(settings.TaskPluginBindings()) > 0
+		accepted := !pluginChannel
+		results.Store(id, accepted)
+		return accepted
+	}
+}
 
 type taskPluginEndpointSelection struct {
 	Generation *pluginruntime.RoutingGeneration
@@ -359,6 +406,9 @@ func RouteTaskPluginEndpoint() gin.HandlerFunc {
 		}
 
 		filter := dto.ChannelFilter{Kind: dto.FilterTaskPluginEndpoint}
+		if prepared, prepareErr := buildTaskPluginRouteRequest(c); prepareErr == nil {
+			filter.AcceptChannel = scopedTaskPluginChannelFilter(c, prepared, endpoint.Candidates, request.Model)
+		}
 		for _, candidate := range endpoint.Candidates {
 			filter.TaskPluginKeys = append(filter.TaskPluginKeys, candidate.Plugin.Meta.Key)
 			filter.TaskPluginChannelTypes = append(filter.TaskPluginChannelTypes, candidate.Plugin.Meta.ChannelTypes...)
@@ -696,6 +746,11 @@ func PrepareTaskPluginEndpoint() gin.HandlerFunc {
 			candidateContext.Protocol = candidate.Protocol
 			candidateContext.Operation = candidate.Operation.Name
 			candidateContext.Settings = candidate.Plugin.Settings
+			if selection, exists := c.Get(contextKeyTaskPluginEndpointSelection); exists {
+				if selected, ok := selection.(taskPluginEndpointSelection); ok && selected.Channel != nil {
+					candidateContext.Settings = candidate.Plugin.ForChannel(selected.Channel.Id).Settings
+				}
+			}
 			// Parsing belongs to durable submission; disconnecting only stops
 			// the later Responses observation.
 			resolvedValue, requestBodyText, callErr := candidate.Plugin.Engine.CallPathWithMemberJSON(

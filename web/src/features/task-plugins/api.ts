@@ -203,9 +203,10 @@ export async function setTaskPluginEnabledOption(enabled: boolean) {
   requireSuccess(response.data)
 }
 
-export async function getTaskPluginSettings(key: string) {
+export async function getTaskPluginSettings(key: string, channelId?: number) {
   const response = await api.get<ApiResponse<TaskPluginSettingsView>>(
-    `/api/plugin/task/${encodeURIComponent(key)}/settings`
+    `/api/plugin/task/${encodeURIComponent(key)}/settings`,
+    { params: channelId ? { channel_id: channelId } : undefined }
   )
   return requireSuccess(response.data)
 }
@@ -218,20 +219,21 @@ export async function getTaskPluginSettings(key: string) {
 export async function updateTaskPluginSettings(
   key: string,
   settings: Record<string, unknown>
+  , channelId?: number
 ) {
   const response = await api.put<ApiResponse<TaskPluginSettingsView>>(
     `/api/plugin/task/${encodeURIComponent(key)}/settings`,
     { settings },
-    mutationConfig
+    { ...mutationConfig, params: channelId ? { channel_id: channelId } : undefined }
   )
   return requireSuccess(response.data)
 }
 
-export async function resetTaskPluginSettings(key: string) {
+export async function resetTaskPluginSettings(key: string, channelId?: number) {
   const response = await api.put<ApiResponse<TaskPluginSettingsView>>(
     `/api/plugin/task/${encodeURIComponent(key)}/settings`,
     { reset: true },
-    mutationConfig
+    { ...mutationConfig, params: channelId ? { channel_id: channelId } : undefined }
   )
   return requireSuccess(response.data)
 }

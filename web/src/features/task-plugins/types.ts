@@ -88,6 +88,8 @@ export type TaskPluginSettingsSchema = {
 }
 
 export type TaskPluginSettingsView = {
+  channel_id?: number
+  inherited?: boolean
   plugin_key: string
   schema?: TaskPluginSettingsSchema | null
   settings: Record<string, unknown>

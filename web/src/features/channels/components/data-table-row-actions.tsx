@@ -38,6 +38,8 @@ import { useContext, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { ConfirmDialog } from '@/components/confirm-dialog'
+import { Dialog } from '@/components/dialog'
+import { TaskPluginSettingsPanel } from '@/features/task-plugins/components/task-plugin-settings-panel'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -67,6 +69,7 @@ import {
   handleToggleChannelStatus,
   isChannelEnabled,
   isMultiKeyChannel,
+  parseChannelSettings,
 } from '../lib'
 import type { Channel } from '../types'
 import { ChannelRowActionsLayoutContext } from './channel-row-actions-context'
@@ -84,6 +87,9 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
   const queryClient = useQueryClient()
   const currentUser = useAuthStore((s) => s.auth.user)
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false)
+  const [pluginSettingsOpen, setPluginSettingsOpen] = useState(false)
+  const channelSettings = parseChannelSettings(channel.setting)
+  const meaicc = channelSettings?.task_plugin_key === 'meaicc' || channelSettings?.task_extend_plugin_keys?.includes('meaicc')
   const [isTesting, setIsTesting] = useState(false)
   const [isTogglingStatus, setIsTogglingStatus] = useState(false)
 
@@ -289,6 +295,7 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
           </DropdownMenuItem>
 
           {/* Fetch Models */}
+          {meaicc && currentUser?.role === 100 && <DropdownMenuItem onClick={() => setPluginSettingsOpen(true)}>{t('Meaicc channel settings')}</DropdownMenuItem>}
           <DropdownMenuItem onClick={handleFetchModels}>
             {t('Fetch Models')}
             <DropdownMenuShortcut>
@@ -366,6 +373,9 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
         </DropdownMenuContent>
       </DropdownMenu>
 
+      {pluginSettingsOpen && <Dialog open onOpenChange={setPluginSettingsOpen} title={`${t('Meaicc channel settings')} · ${channel.name}`} contentClassName='sm:max-w-5xl'>
+        <TaskPluginSettingsPanel pluginKey='meaicc' channelId={channel.id} />
+      </Dialog>}
       <ConfirmDialog
         open={deleteConfirmOpen}
         onOpenChange={setDeleteConfirmOpen}
