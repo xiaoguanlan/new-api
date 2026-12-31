@@ -711,6 +711,39 @@ func TestMeaiccConfiguredUpstreamResolvesCompletionFacts(t *testing.T) {
 	assert.False(t, resolvedWithoutSettings, "the resolution table comes from the stored configuration")
 }
 
+func TestMeaiccSupportedDurationMatchesSubmissionAndReservation(t *testing.T) {
+	plugin := newMeaiccPlugin(t)
+	settings := map[string]any{"models": []any{map[string]any{"name": "single", "upstream": "single-480", "duration": "5/10/15s", "defaultSeconds": 10}},
+		"families": []any{map[string]any{"name": "family", "minSeconds": 5, "maxSeconds": 30, "tiers": []any{
+			map[string]any{"resolution": "720p", "upstream": "video-720"},
+			map[string]any{"resolution": "4k", "upstream": "video-4k", "duration": "8-15s"},
+		}}}}
+	derived, err := jsplugin.DerivePluginSettings(plugin, settings)
+	require.NoError(t, err)
+	rows := derived.Meta.ResolutionsForModel("family")
+	require.Len(t, rows, 2)
+	assert.Equal(t, "5-30s", rows[0].Duration)
+	assert.Equal(t, "8-15s", rows[1].Duration)
+	for _, tc := range []struct {
+		name, resolution  string
+		fallback, invalid float64
+	}{
+		{"single", "480p", 10, 7}, {"family", "4k", 8, 20}, {"family", "720p", 5, 31},
+	} {
+		req := map[string]any{"prompt": "a cat", "resolution": tc.resolution}
+		ctx := map[string]any{"model": tc.name, "settings": settings, "requestBody": req}
+		usage := callMeaicc(t, plugin, "extractUsage", ctx)
+		submit := callMeaicc(t, plugin, "buildSubmitRequest", ctx)
+		assert.Equal(t, tc.fallback, usage["seconds"])
+		assert.Equal(t, tc.fallback, submit["body"].(map[string]any)["seconds"])
+		req["duration"] = tc.invalid
+		for _, hook := range []string{"extractUsage", "buildSubmitRequest"} {
+			_, err = plugin.Engine.Call(t.Context(), hook, ctx)
+			require.Error(t, err)
+		}
+	}
+}
+
 func TestMeaiccResolutionDescriptionsSurviveDisableAndDerivation(t *testing.T) {
 	plugin := newMeaiccPlugin(t)
 	settings := map[string]any{"families": []any{map[string]any{

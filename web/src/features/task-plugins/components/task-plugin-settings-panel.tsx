@@ -23,6 +23,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 import { CopyButton } from '@/components/copy-button'
+import { StaticDataTable } from '@/components/data-table'
 import { EmptyState } from '@/components/empty-state'
 import { ErrorState } from '@/components/error-state'
 import { LoadingState } from '@/components/loading-state'
@@ -42,53 +43,38 @@ import {
 import { Textarea } from '@/components/ui/textarea'
 import { getChannels } from '@/features/channels/api'
 import { parseChannelSettings } from '@/features/channels/lib/channel-utils'
+import { formatTimestamp } from '@/lib/format'
 import { handleServerError } from '@/lib/handle-server-error'
 import { resolveLocalizedText } from '@/lib/localized-text'
 
 import {
   fetchTaskPluginUpstreamModels,
   getTaskPluginSettings,
+  getTaskPluginUpstreamModels,
   resetTaskPluginSettings,
   updateTaskPluginSettings,
 } from '../api'
+import {
+  duplicateResolution,
+  editField,
+  selectUpstream,
+  upstreamMetadata,
+  type ModelEntry,
+  type FamilyEntry,
+  type TierEntry,
+} from '../lib/model-catalog'
 import type {
   TaskPluginSettingsField,
   TaskPluginSettingsView,
   TaskPluginUpstreamModel,
 } from '../types'
+import { ModelUpdatePreview } from './model-update-preview'
 
 type TaskPluginSettingsPanelProps = {
   pluginKey: string
 }
 
 type SettingsDraft = Record<string, unknown>
-
-type ModelEntry = {
-  /** Stable row identity for React; it is never persisted. */
-  id: number
-  name: string
-  upstream: string
-  resolution: string
-  description?: string
-  enabled: boolean
-}
-
-type TierEntry = {
-  description?: string
-  id: number
-  resolution: string
-  upstream: string
-  enabled: boolean
-}
-
-type FamilyEntry = {
-  id: number
-  name: string
-  defaultResolution: string
-  minSeconds?: number
-  maxSeconds?: number
-  tiers: TierEntry[]
-}
 
 let rowId = 0
 
@@ -102,6 +88,31 @@ function readOptionalNumber(value: unknown): number | undefined {
   return undefined
 }
 
+function readSyncFields(row: SettingsDraft) {
+  return {
+    duration: String(row.duration ?? ''),
+    defaultSeconds: readOptionalNumber(row.defaultSeconds),
+    sourceChannel: readOptionalNumber(row.sourceChannel),
+    syncedFields:
+      typeof row.syncedFields === 'string' ? row.syncedFields : undefined,
+  }
+}
+
+function syncFields(row: TierEntry) {
+  return {
+    ...(row.duration?.trim() ? { duration: row.duration.trim() } : {}),
+    ...(row.defaultSeconds !== undefined
+      ? { defaultSeconds: row.defaultSeconds }
+      : {}),
+    ...(row.sourceChannel
+      ? {
+          sourceChannel: row.sourceChannel,
+          syncedFields: row.syncedFields ?? '',
+        }
+      : {}),
+  }
+}
+
 function readModels(value: unknown): ModelEntry[] {
   if (!Array.isArray(value)) return []
   const models: ModelEntry[] = []
@@ -110,6 +121,7 @@ function readModels(value: unknown): ModelEntry[] {
     const item = raw as Record<string, unknown>
     models.push({
       id: nextRowId(),
+      ...readSyncFields(item),
       name: String(item.name ?? ''),
       upstream: String(item.upstream ?? ''),
       resolution: String(item.resolution ?? ''),
@@ -132,6 +144,7 @@ function readFamilies(value: unknown): FamilyEntry[] {
       const tier = tierRaw as Record<string, unknown>
       tiers.push({
         id: nextRowId(),
+        ...readSyncFields(tier),
         resolution: String(tier.resolution ?? ''),
         description: String(tier.description ?? ''),
         upstream: String(tier.upstream ?? ''),
@@ -155,6 +168,7 @@ function toModels(entries: ModelEntry[]): Record<string, unknown>[] {
     .filter((entry) => entry.name.trim() && entry.upstream.trim())
     .map((entry) => ({
       name: entry.name.trim(),
+      ...syncFields(entry),
       upstream: entry.upstream.trim(),
       ...(entry.resolution.trim()
         ? { resolution: entry.resolution.trim() }
@@ -184,6 +198,7 @@ function toFamilies(entries: FamilyEntry[]): Record<string, unknown>[] {
         .filter((tier) => tier.resolution.trim() && tier.upstream.trim())
         .map((tier) => ({
           resolution: tier.resolution.trim(),
+          ...syncFields(tier),
           upstream: tier.upstream.trim(),
           ...(tier.description?.trim()
             ? { description: tier.description.trim() }
@@ -242,14 +257,18 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView }) {
     queryClient.invalidateQueries({ queryKey: ['pricing'] })
   }
 
+  const meaicc = props.view.plugin_key === 'meaicc'
+  const [preview, setPreview] = useState(false)
+  const [search, setSearch] = useState('')
   const saveMutation = useMutation({
-    mutationFn: () =>
+    mutationFn: (next: { models: ModelEntry[]; families: FamilyEntry[] }) =>
       updateTaskPluginSettings(props.view.plugin_key, {
         ...draft,
-        models: toModels(models),
-        families: toFamilies(families),
+        models: toModels(next.models),
+        families: toFamilies(next.families),
       }),
     onSuccess: (view) => {
+      setPreview(false)
       setDraft({ ...view.settings })
       setModels(readModels(view.settings.models))
       setFamilies(readFamilies(view.settings.families))
@@ -304,67 +323,110 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView }) {
         parseChannelSettings(channel.setting)?.task_extend_plugin_keys ?? []
       ).includes(props.view.plugin_key)
   )
-  const [syncChannel, setSyncChannel] = useState('')
-  const [syncModels, setSyncModels] = useState<string[]>([])
-  const [syncDetails, setSyncDetails] = useState<TaskPluginUpstreamModel[]>([])
-  const [metadataWarning, setMetadataWarning] = useState('')
+  const [chosenChannel, setSyncChannel] = useState('')
+  const syncChannel =
+    chosenChannel ||
+    (meaicc && channels.length === 1 ? String(channels[0]?.id ?? '') : '')
+  const channel = Number(syncChannel)
+  const catalogKey = ['plugin-catalog', props.view.plugin_key, channel]
+  const savedQuery = useQuery({
+    queryKey: catalogKey,
+    queryFn: () => getTaskPluginUpstreamModels(props.view.plugin_key, channel),
+    enabled: meaicc && channel > 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+  })
+  const catalog = savedQuery.data
+  const syncModels = catalog?.models ?? []
+  const metadataWarning = catalog?.metadata_warning
+  const syncDetails = new Map<string, TaskPluginUpstreamModel>()
+  for (const id of syncModels) syncDetails.set(id, { id, resolutions: [] })
+  for (const detail of catalog?.model_details ?? []) {
+    syncDetails.set(detail.id, detail)
+  }
+  const upstreamOptions = Array.from(syncDetails.values(), (item) => ({
+    value: item.id,
+    label: item.id,
+    description: [item.resolutions.join(' / '), item.duration, item.description]
+      .filter(Boolean)
+      .join(' · '),
+  }))
   const syncMutation = useMutation({
-    mutationFn: (channelId: number) =>
-      fetchTaskPluginUpstreamModels(props.view.plugin_key, channelId),
-    onSuccess: (catalog) => {
-      setSyncModels(catalog.models)
-      setSyncDetails(catalog.model_details ?? [])
-      setMetadataWarning(catalog.metadata_warning ?? '')
+    mutationFn: (update: boolean) =>
+      fetchTaskPluginUpstreamModels(props.view.plugin_key, channel).then(
+        (data) => ({ data, update })
+      ),
+    onSuccess: ({ data, update }) => {
+      queryClient.setQueryData(catalogKey, data)
+      setSearch('')
       toast.success(
-        t('Fetched {{count}} upstream models', { count: catalog.models.length })
+        t('Fetched {{count}} upstream models', { count: data.models.length })
       )
+      if (update && !data.metadata_warning) setPreview(true)
     },
     onError: (error) => handleServerError(error),
   })
 
-  const applySyncMutation = useMutation({
-    mutationFn: (payload: { models: ModelEntry[]; added: number }) =>
-      updateTaskPluginSettings(props.view.plugin_key, {
-        ...draft,
-        models: toModels(payload.models),
-        families: toFamilies(families),
-      }),
-    onSuccess: (view, payload) => {
-      setDraft({ ...view.settings })
-      setModels(readModels(view.settings.models))
-      setFamilies(readFamilies(view.settings.families))
-      toast.success(
-        t('Configured {{count}} fetched models', { count: payload.added })
+  const save = (nextModels: ModelEntry[], nextFamilies: FamilyEntry[]) => {
+    if (meaicc && nextFamilies.some(duplicateResolution)) {
+      toast.error(t('Duplicate resolution'))
+      return
+    }
+    if (
+      meaicc &&
+      nextFamilies.some((family) =>
+        family.tiers.some(
+          (tier) => tier.upstream.trim() && !tier.resolution.trim()
+        )
       )
-      invalidate()
-    },
-    onError: (error) => handleServerError(error),
-  })
-
+    ) {
+      toast.error(t('Select a resolution before saving.'))
+      return
+    }
+    saveMutation.mutate({ models: nextModels, families: nextFamilies })
+  }
+  const newModel = (upstream: string) => {
+    const row = {
+      id: nextRowId(),
+      name: upstream,
+      upstream,
+      resolution: '',
+      enabled: true,
+    }
+    const detail = syncDetails.get(upstream)
+    if (!meaicc || !detail || !catalog?.model_details?.length) return row
+    return { ...selectUpstream(row, upstream, detail, channel), name: upstream }
+  }
   const applySyncedModels = () => {
-    const configured = new Set(
-      models.map((entry) => entry.upstream.trim()).filter(Boolean)
-    )
+    const configured = new Set([
+      ...models.map((row) => row.name.trim()),
+      ...families.map((row) => row.name.trim()),
+      ...[...models, ...families.flatMap((family) => family.tiers)].map((row) =>
+        row.upstream.trim()
+      ),
+    ])
     const additions = syncModels
       .map((upstream) => upstream.trim())
       .filter((upstream) => upstream && !configured.has(upstream))
-      .map((upstream) => ({
-        id: nextRowId(),
-        name: upstream,
-        upstream,
-        resolution: '',
-        enabled: true,
-        ...upstreamMetadata(syncDetails.find((item) => item.id === upstream)),
-      }))
+      .map(newModel)
     if (additions.length === 0) {
       toast.info(t('All fetched models are already configured'))
       return
     }
     const next = [...models, ...additions]
-    setModels(next)
-    applySyncMutation.mutate({ models: next, added: additions.length })
+    save(next, families)
   }
 
+  const busy =
+    saveMutation.isPending ||
+    resetMutation.isPending ||
+    clearModelsMutation.isPending
+  const filtered = [...syncDetails.values()].filter((item) =>
+    [item.id, ...item.resolutions, item.description, item.duration]
+      .join(' ')
+      .toLowerCase()
+      .includes(search.trim().toLowerCase())
+  )
   const extraFields = Object.entries(props.view.schema?.fields ?? {}).filter(
     ([name]) => name !== 'models' && name !== 'families'
   )
@@ -372,17 +434,7 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView }) {
   const addSyncedModel = (upstream: string) => {
     setModels((current) => {
       if (current.some((entry) => entry.upstream === upstream)) return current
-      return [
-        ...current,
-        {
-          id: nextRowId(),
-          name: upstream,
-          upstream,
-          resolution: '',
-          enabled: true,
-          ...upstreamMetadata(syncDetails.find((item) => item.id === upstream)),
-        },
-      ]
+      return [...current, newModel(upstream)]
     })
   }
 
@@ -420,9 +472,7 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView }) {
               disabled={syncMutation.isPending}
               onValueChange={(value) => {
                 setSyncChannel(value ?? '')
-                setSyncModels([])
-                setSyncDetails([])
-                setMetadataWarning('')
+                setSearch('')
               }}
               placeholder={t('Select a bound channel')}
               aria-label={t('Channel')}
@@ -432,12 +482,58 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView }) {
             type='button'
             variant='outline'
             size='sm'
-            disabled={!syncChannel || syncMutation.isPending}
-            onClick={() => syncMutation.mutate(Number(syncChannel))}
+            disabled={
+              !syncChannel ||
+              syncMutation.isPending ||
+              savedQuery.isFetching ||
+              busy
+            }
+            onClick={() => syncMutation.mutate(false)}
           >
             <RefreshCw aria-hidden='true' />
-            {t('Fetch')}
+            {meaicc ? t('Fetch models') : t('Fetch')}
           </Button>
+          {meaicc && (
+            <Button
+              type='button'
+              size='sm'
+              disabled={
+                !channel ||
+                syncMutation.isPending ||
+                savedQuery.isFetching ||
+                busy
+              }
+              onClick={() => syncMutation.mutate(true)}
+            >
+              {t('Update models')}
+            </Button>
+          )}
+          {savedQuery.isFetching && <LoadingState />}
+          {savedQuery.isError && (
+            <ErrorState
+              description={savedQuery.error.message}
+              onRetry={() => void savedQuery.refetch()}
+            />
+          )}
+          {preview && (
+            <ModelUpdatePreview
+              channel={channel}
+              models={models}
+              families={families}
+              details={syncDetails}
+              busy={busy}
+              close={() => setPreview(false)}
+              save={save}
+            />
+          )}
+          {catalog?.fetched_at && (
+            <p className='text-muted-foreground text-xs'>
+              {t('Last updated')} {formatTimestamp(catalog.fetched_at)} ·{' '}
+              {t('Fetched {{count}} upstream models', {
+                count: syncModels.length,
+              })}
+            </p>
+          )}
         </div>
         {metadataWarning && (
           <p role='status' className='text-muted-foreground text-sm'>
@@ -452,7 +548,7 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView }) {
                 variant='outline'
                 size='sm'
                 disabled={
-                  applySyncMutation.isPending ||
+                  clearModelsMutation.isPending ||
                   saveMutation.isPending ||
                   resetMutation.isPending
                 }
@@ -465,26 +561,94 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView }) {
                 {t('Adds every fetched model row and saves the settings.')}
               </span>
             </div>
-            <div className='flex flex-wrap gap-2'>
-              {syncModels.map((model) => (
-                <span
-                  key={model}
-                  className='flex items-center gap-1 rounded-md border px-2 py-1 text-xs'
-                >
-                  <span className='max-w-64 truncate font-mono'>{model}</span>
-                  <CopyButton value={model} className='size-6' />
-                  <Button
-                    type='button'
-                    variant='ghost'
-                    size='sm'
-                    className='h-6 px-1'
-                    onClick={() => addSyncedModel(model)}
-                  >
-                    <Plus aria-hidden='true' />
-                  </Button>
-                </span>
-              ))}
-            </div>
+            <Input
+              aria-label={t('Search models')}
+              placeholder={t('Search models')}
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+            />
+            <StaticDataTable
+              className='max-h-72 overflow-auto'
+              data={filtered}
+              getRowKey={(item) => item.id}
+              columns={[
+                {
+                  id: 'id',
+                  header: t('Upstream model'),
+                  cell: (item) => (
+                    <div className='flex items-center gap-1'>
+                      {item.id}
+                      <CopyButton value={item.id} />
+                    </div>
+                  ),
+                },
+                {
+                  id: 'resolution',
+                  header: t('Resolution'),
+                  cell: (item) => item.resolutions.join(' / ') || '—',
+                },
+                {
+                  id: 'duration',
+                  header: t('Supported duration'),
+                  cell: (item) =>
+                    item.model_resolutions
+                      ?.map(
+                        (option) =>
+                          option.duration &&
+                          [option.resolution, option.duration]
+                            .filter(Boolean)
+                            .join(' · ')
+                      )
+                      .filter(Boolean)
+                      .join(' · ') ||
+                    item.duration ||
+                    '—',
+                },
+                {
+                  id: 'description',
+                  header: t('Parameter instructions'),
+                  cell: (item) => (
+                    <div className='max-w-96 min-w-40 break-words whitespace-pre-wrap'>
+                      {item.description || '—'}
+                      {Boolean(item.request_parameters?.length) && (
+                        <details>
+                          <summary>{t('View details')}</summary>
+                          {item.request_parameters?.map((p) => (
+                            <div key={p.name}>
+                              {[
+                                p.name,
+                                p.type,
+                                p.enum?.join(' / '),
+                                p.min != null && `≥ ${String(p.min)}`,
+                                p.max != null && `≤ ${String(p.max)}`,
+                                p.default != null &&
+                                  `${t('Default')} ${String(p.default)}`,
+                              ]
+                                .filter(Boolean)
+                                .join(' · ')}
+                            </div>
+                          ))}
+                        </details>
+                      )}
+                    </div>
+                  ),
+                },
+                {
+                  id: 'add',
+                  header: t('Actions'),
+                  cell: (item) => (
+                    <Button
+                      type='button'
+                      size='sm'
+                      variant='ghost'
+                      onClick={() => addSyncedModel(item.id)}
+                    >
+                      {t('Add')}
+                    </Button>
+                  ),
+                },
+              ]}
+            />
           </div>
         )}
       </section>
@@ -529,6 +693,7 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView }) {
                 <TableHead>{t('Client model')}</TableHead>
                 <TableHead>{t('Upstream model')}</TableHead>
                 <TableHead>{t('Resolution')}</TableHead>
+                {meaicc && <TableHead>{t('Supported duration')}</TableHead>}
                 <TableHead>{t('Parameter instructions')}</TableHead>
                 <TableHead>{t('Enabled')}</TableHead>
                 <TableHead className='text-right'>{t('Actions')}</TableHead>
@@ -552,70 +717,29 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView }) {
                       }
                     />
                   </TableCell>
-                  <TableCell>
-                    <UpstreamModelField
-                      models={syncModels}
-                      details={syncDetails}
-                      value={entry.upstream}
-                      onValueChange={(upstream, detail) =>
-                        setModels((current) =>
-                          current.map((item) =>
-                            item.id === entry.id
-                              ? {
-                                  ...item,
-                                  upstream,
-                                  name:
-                                    item.name ||
-                                    (syncModels.includes(upstream)
-                                      ? upstream
-                                      : ''),
-                                  resolution:
-                                    item.resolution ||
-                                    upstreamMetadata(detail).resolution ||
-                                    '',
-                                  description:
-                                    item.description ||
-                                    detail?.description ||
-                                    '',
-                                }
-                              : item
-                          )
+                  <MappingCells
+                    options={upstreamOptions}
+                    row={entry}
+                    channel={channel}
+                    meaicc={meaicc}
+                    details={syncDetails}
+                    onChange={(row) =>
+                      setModels((current) =>
+                        current.map((item) =>
+                          item.id === entry.id
+                            ? {
+                                ...row,
+                                name:
+                                  item.name ||
+                                  (syncDetails.has(row.upstream)
+                                    ? row.upstream
+                                    : ''),
+                              }
+                            : item
                         )
-                      }
-                    />
-                  </TableCell>
-                  <TableCell>
-                    <Input
-                      aria-label={t('Resolution')}
-                      value={entry.resolution}
-                      onChange={(event) =>
-                        setModels((current) =>
-                          current.map((item) =>
-                            item.id === entry.id
-                              ? { ...item, resolution: event.target.value }
-                              : item
-                          )
-                        )
-                      }
-                    />
-                  </TableCell>
-                  <TableCell>
-                    <ParameterInstructionsField
-                      upstream={syncDetails.find(
-                        (item) => item.id === entry.upstream
-                      )}
-                      value={entry.description ?? ''}
-                      onValueChange={(description) =>
-                        setModels((current) =>
-                          current.map((item) =>
-                            item.id === entry.id
-                              ? { ...item, description }
-                              : item
-                          )
-                        )
-                      }
-                    />
-                  </TableCell>
+                      )
+                    }
+                  />
                   <TableCell>
                     <Button
                       type='button'
@@ -809,8 +933,11 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView }) {
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>{t('Resolution')}</TableHead>
                       <TableHead>{t('Upstream model')}</TableHead>
+                      <TableHead>{t('Resolution')}</TableHead>
+                      {meaicc && (
+                        <TableHead>{t('Supported duration')}</TableHead>
+                      )}
                       <TableHead>{t('Parameter instructions')}</TableHead>
                       <TableHead>{t('Enabled')}</TableHead>
                       <TableHead className='text-right'>
@@ -821,90 +948,32 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView }) {
                   <TableBody>
                     {family.tiers.map((tier) => (
                       <TableRow key={tier.id}>
-                        <TableCell>
-                          <Input
-                            aria-label={t('Resolution')}
-                            value={tier.resolution}
-                            onChange={(event) =>
-                              setFamilies((current) =>
-                                current.map((item) =>
-                                  item.id === family.id
-                                    ? {
-                                        ...item,
-                                        tiers: item.tiers.map((entry) =>
-                                          entry.id === tier.id
-                                            ? {
-                                                ...entry,
-                                                resolution: event.target.value,
-                                              }
-                                            : entry
-                                        ),
-                                      }
-                                    : item
-                                )
+                        <MappingCells
+                          options={upstreamOptions}
+                          row={tier}
+                          channel={channel}
+                          meaicc={meaicc}
+                          details={syncDetails}
+                          fallback={
+                            family.minSeconds && family.maxSeconds
+                              ? `${family.minSeconds}-${family.maxSeconds}s`
+                              : undefined
+                          }
+                          onChange={(row) =>
+                            setFamilies((current) =>
+                              current.map((item) =>
+                                item.id === family.id
+                                  ? {
+                                      ...item,
+                                      tiers: item.tiers.map((value) =>
+                                        value.id === row.id ? row : value
+                                      ),
+                                    }
+                                  : item
                               )
-                            }
-                          />
-                        </TableCell>
-                        <TableCell>
-                          <UpstreamModelField
-                            models={syncModels}
-                            details={syncDetails}
-                            value={tier.upstream}
-                            onValueChange={(upstream, detail) =>
-                              setFamilies((current) =>
-                                current.map((item) =>
-                                  item.id === family.id
-                                    ? {
-                                        ...item,
-                                        tiers: item.tiers.map((entry) =>
-                                          entry.id === tier.id
-                                            ? {
-                                                ...entry,
-                                                upstream,
-                                                resolution:
-                                                  entry.resolution ||
-                                                  upstreamMetadata(detail)
-                                                    .resolution ||
-                                                  '',
-                                                description:
-                                                  entry.description ||
-                                                  detail?.description ||
-                                                  '',
-                                              }
-                                            : entry
-                                        ),
-                                      }
-                                    : item
-                                )
-                              )
-                            }
-                          />
-                        </TableCell>
-                        <TableCell>
-                          <ParameterInstructionsField
-                            upstream={syncDetails.find(
-                              (item) => item.id === tier.upstream
-                            )}
-                            value={tier.description ?? ''}
-                            onValueChange={(description) =>
-                              setFamilies((current) =>
-                                current.map((item) =>
-                                  item.id === family.id
-                                    ? {
-                                        ...item,
-                                        tiers: item.tiers.map((entry) =>
-                                          entry.id === tier.id
-                                            ? { ...entry, description }
-                                            : entry
-                                        ),
-                                      }
-                                    : item
-                                )
-                              )
-                            }
-                          />
-                        </TableCell>
+                            )
+                          }
+                        />
                         <TableCell>
                           <Button
                             type='button'
@@ -961,7 +1030,7 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView }) {
                       </TableRow>
                     ))}
                     <TableRow>
-                      <TableCell colSpan={5}>
+                      <TableCell colSpan={meaicc ? 6 : 5}>
                         <Button
                           type='button'
                           variant='ghost'
@@ -988,7 +1057,7 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView }) {
                           }
                         >
                           <Plus aria-hidden='true' />
-                          {t('Add tier')}
+                          {meaicc ? t('Add resolution') : t('Add tier')}
                         </Button>
                       </TableCell>
                     </TableRow>
@@ -1063,7 +1132,7 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView }) {
         <Button
           type='button'
           disabled={saveMutation.isPending || resetMutation.isPending}
-          onClick={() => saveMutation.mutate()}
+          onClick={() => save(models, families)}
         >
           {t('Save')}
         </Button>
@@ -1144,96 +1213,179 @@ function SettingsScalarField(props: {
   )
 }
 
-function upstreamMetadata(detail: TaskPluginUpstreamModel | undefined): {
-  resolution?: string
-  description?: string
-} {
-  if (!detail) return {}
-  const resolution =
-    !detail.resolution_conflict && detail.resolutions.length === 1
-      ? detail.resolutions[0]
-      : undefined
-  return {
-    ...(resolution ? { resolution } : {}),
-    ...(detail.description ? { description: detail.description } : {}),
-  }
-}
-
-function UpstreamModelField(props: {
-  models: string[]
-  details: TaskPluginUpstreamModel[]
-  value: string
-  onValueChange: (
-    value: string,
-    detail: TaskPluginUpstreamModel | undefined
-  ) => void
+function MappingCells(props: {
+  options: { value: string; label: string; description: string }[]
+  row: TierEntry
+  details: Map<string, TaskPluginUpstreamModel>
+  channel: number
+  meaicc: boolean
+  onChange: (row: TierEntry) => void
+  fallback?: string
 }) {
   const { t } = useTranslation()
-  const detail = props.details.find((item) => item.id === props.value)
+  const row = props.row
+  const selected = props.details.get(row.upstream)
+  const detail =
+    row.sourceChannel && row.sourceChannel !== props.channel
+      ? undefined
+      : selected
+  const data = upstreamMetadata(detail, row.resolution)
   return (
-    <div className='min-w-48 space-y-1'>
-      <Combobox
-        aria-label={t('Upstream model')}
-        allowCustomValue
-        options={props.models.map((id) => ({
-          value: id,
-          label: id,
-          description: props.details.find((item) => item.id === id)
-            ?.description,
-        }))}
-        value={props.value}
-        onValueChange={(value) =>
-          props.onValueChange(
-            value ?? '',
-            props.details.find((item) => item.id === value)
-          )
-        }
-        placeholder={t('Search or enter an upstream model')}
-      />
-      {detail?.resolution_conflict && (
-        <p role='status' className='text-xs text-amber-700 dark:text-amber-300'>
-          {t(
-            'Model name and description disagree on resolution. Please confirm it manually.'
+    <>
+      <TableCell>
+        <div className='min-w-48 space-y-1'>
+          <Combobox
+            aria-label={t('Upstream model')}
+            allowCustomValue
+            options={props.options}
+            value={row.upstream}
+            onValueChange={(value) => {
+              const upstream = value ?? ''
+              if (!props.meaicc) {
+                props.onChange({ ...row, upstream })
+                return
+              }
+              props.onChange(
+                selectUpstream(
+                  row,
+                  upstream,
+                  props.details.get(upstream),
+                  props.channel
+                )
+              )
+            }}
+            placeholder={t('Search or enter an upstream model')}
+          />
+          {detail?.resolution_conflict && (
+            <p
+              role='status'
+              className='text-xs text-amber-700 dark:text-amber-300'
+            >
+              {t(
+                'Model name and description disagree on resolution. Please confirm it manually.'
+              )}
+            </p>
           )}
-        </p>
-      )}
-      {detail?.resolution_source === 'model_name' && (
-        <p className='text-muted-foreground text-xs'>
-          {t('Resolution inferred from the model name; verify before saving.')}
-        </p>
-      )}
-    </div>
-  )
-}
-
-function ParameterInstructionsField(props: {
-  upstream?: TaskPluginUpstreamModel
-  value: string
-  onValueChange: (value: string) => void
-}) {
-  const { t } = useTranslation()
-  return (
-    <div className='min-w-48 space-y-1'>
-      <Textarea
-        aria-label={t('Parameter instructions')}
-        maxLength={1024}
-        value={props.value}
-        onChange={(event) => props.onValueChange(event.target.value)}
-      />
-      {props.upstream?.description &&
-        props.upstream.description !== props.value && (
-          <Button
-            type='button'
-            variant='ghost'
-            size='xs'
-            onClick={() =>
-              props.onValueChange(props.upstream?.description ?? '')
+          {detail?.resolution_source === 'model_name' && (
+            <p className='text-muted-foreground text-xs'>
+              {t(
+                'Resolution inferred from the model name; verify before saving.'
+              )}
+            </p>
+          )}
+          {detail?.duration_conflict && (
+            <p role='status'>{t('Review required')}</p>
+          )}
+          {props.channel > 0 &&
+            row.sourceChannel === props.channel &&
+            !detail && <p role='status'>{t('Missing upstream')}</p>}
+        </div>
+      </TableCell>
+      <TableCell>
+        <Combobox
+          className='min-w-24'
+          aria-label={t('Resolution')}
+          allowCustomValue
+          value={row.resolution}
+          options={(detail?.resolutions ?? []).map((value) => ({
+            value,
+            label: value,
+          }))}
+          onValueChange={(value) => {
+            const resolution = value ?? ''
+            let next = editField(row, 'resolution', resolution)
+            if (detail?.resolutions.includes(resolution)) {
+              const meta = upstreamMetadata(detail, resolution)
+              for (const field of [
+                'duration',
+                'description',
+                'defaultSeconds',
+              ] as const) {
+                if (row.syncedFields?.split(',').includes(field)) {
+                  next = { ...next, [field]: meta[field] }
+                }
+              }
+              next.syncedFields = [
+                ...new Set([
+                  ...(next.syncedFields?.split(',').filter(Boolean) ?? []),
+                  'resolution',
+                ]),
+              ].join(',')
             }
-          >
-            {t('Use upstream parameter instructions')}
-          </Button>
-        )}
-    </div>
+            props.onChange(next)
+          }}
+        />
+      </TableCell>
+      {props.meaicc && (
+        <TableCell>
+          <div className='min-w-32 space-y-1'>
+            <Input
+              aria-label={t('Supported duration')}
+              placeholder={props.fallback || '—'}
+              maxLength={128}
+              value={row.duration ?? ''}
+              onChange={(event) =>
+                props.onChange(editField(row, 'duration', event.target.value))
+              }
+            />
+            <Label className='text-muted-foreground text-xs'>
+              {t('Default duration (seconds)')}
+              <Input
+                className='h-7 w-20'
+                type='number'
+                min={1}
+                max={3600}
+                value={row.defaultSeconds ?? ''}
+                onChange={(event) =>
+                  props.onChange(
+                    editField(
+                      row,
+                      'defaultSeconds',
+                      event.target.value
+                        ? Number(event.target.value)
+                        : undefined
+                    )
+                  )
+                }
+              />
+            </Label>
+          </div>
+        </TableCell>
+      )}
+      <TableCell>
+        <div className='min-w-48 space-y-1'>
+          <Textarea
+            aria-label={t('Parameter instructions')}
+            maxLength={1024}
+            value={row.description ?? ''}
+            onChange={(event) =>
+              props.onChange(editField(row, 'description', event.target.value))
+            }
+          />
+          {data.description && data.description !== row.description && (
+            <Button
+              type='button'
+              variant='ghost'
+              size='xs'
+              onClick={() =>
+                props.onChange({
+                  ...row,
+                  description: data.description,
+                  syncedFields: [
+                    ...new Set([
+                      ...(row.syncedFields?.split(',') ?? []),
+                      'description',
+                    ]),
+                  ].join(','),
+                })
+              }
+            >
+              {t('Use upstream parameter instructions')}
+            </Button>
+          )}
+        </div>
+      </TableCell>
+    </>
   )
 }
 
@@ -1241,7 +1393,8 @@ function enabledDefaultResolution(family: FamilyEntry): string {
   const enabled = family.tiers.filter(
     (tier) => tier.enabled && tier.resolution.trim()
   )
-  if (enabled.some((tier) => tier.resolution === family.defaultResolution))
+  if (enabled.some((tier) => tier.resolution === family.defaultResolution)) {
     return family.defaultResolution
+  }
   return enabled[0]?.resolution ?? ''
 }

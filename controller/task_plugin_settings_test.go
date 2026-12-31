@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
@@ -179,6 +180,7 @@ func TestMeaiccCatalogUsesActualDescriptionsAndFlagsResolutionConflict(t *testin
 	require.NoError(t, err)
 	require.Len(t, rows, 4)
 	assert.Equal(t, "首尾帧 / 5-30s / 720p", rows[0].Description)
+	assert.Equal(t, "5-30s", rows[0].Duration)
 	assert.True(t, rows[0].ResolutionConflict)
 	assert.Equal(t, []string{"1080p"}, rows[1].Resolutions)
 	assert.Equal(t, "description", rows[1].ResolutionSource)
@@ -192,6 +194,7 @@ func TestMeaiccCatalogUsesActualDescriptionsAndFlagsResolutionConflict(t *testin
 }
 
 func TestMeaiccCatalogReadsLiveModelsAndPreservesManualFallback(t *testing.T) {
+	t.Setenv("MEAICC_CATALOG_DIR", t.TempDir())
 	for _, pricingStatus := range []int{http.StatusOK, http.StatusForbidden} {
 		t.Run(http.StatusText(pricingStatus), func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -211,8 +214,16 @@ func TestMeaiccCatalogReadsLiveModelsAndPreservesManualFallback(t *testing.T) {
 			}))
 			defer server.Close()
 			channel := &model.Channel{Type: 61, Key: "catalog-test-key", BaseURL: common.GetPointer(server.URL)}
-			catalog, err := fetchMeaiccModelCatalog(t.Context(), channel)
+			catalog, err := meaiccCatalog(t.Context(), channel, false)
 			require.NoError(t, err)
+			server.Close()
+			saved, err := meaiccCatalog(t.Context(), channel, true)
+			require.NoError(t, err)
+			assert.Equal(t, catalog, saved)
+			channel.Id++
+			other, err := meaiccCatalog(t.Context(), channel, true)
+			require.NoError(t, err)
+			assert.Empty(t, other.Models)
 			assert.Equal(t, []string{"cc-sd2.5-720"}, catalog.Models)
 			if pricingStatus == http.StatusOK {
 				require.Len(t, catalog.ModelDetails, 1)
@@ -224,6 +235,58 @@ func TestMeaiccCatalogReadsLiveModelsAndPreservesManualFallback(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestMeaiccPartialPullKeepsPreviousDetails(t *testing.T) {
+	t.Setenv("MEAICC_CATALOG_DIR", t.TempDir())
+	var pulls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body := `{"data":[{"id":"video-720"},{"id":"new"}]}`
+		if r.URL.Path == "/api/pricing" {
+			if pulls.Add(1) > 1 {
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
+			body = `{"data":[{"model_name":"video-720","description":"5-30s"}]}`
+		}
+		_, err := w.Write([]byte(body))
+		assert.NoError(t, err)
+	}))
+	defer server.Close()
+	channel := &model.Channel{Id: 1, Type: 61, Key: "test-key", BaseURL: common.GetPointer(server.URL)}
+	_, err := meaiccCatalog(t.Context(), channel, false)
+	require.NoError(t, err)
+	partial, err := meaiccCatalog(t.Context(), channel, false)
+	require.NoError(t, err)
+	require.NotEmpty(t, partial.MetadataWarning)
+	saved, err := meaiccCatalog(t.Context(), channel, true)
+	require.NoError(t, err)
+	require.NotEmpty(t, saved.ModelDetails)
+	assert.Equal(t, "5-30s", saved.ModelDetails[0].Duration)
+	channel.BaseURL = common.GetPointer("https://another.invalid")
+	other, err := meaiccCatalog(t.Context(), channel, true)
+	require.NoError(t, err)
+	assert.Empty(t, other.Models)
+}
+
+func TestMeaiccCatalogDurationOptions(t *testing.T) {
+	rows, err := parseMeaiccModelDetails([]string{"family", "fixed", "choices", "max", "ambiguous"}, []byte(`{"data":[
+ {"model_name":"family","description":"5-30s","request_parameters":[{"name":"seconds","min":4,"max":15,"default":8}],"model_resolutions":[{"resolution":"720p","duration":"5-10s","enabled":true},{"resolution":"4k","enabled":false}]},
+ {"model_name":"fixed","description":"固定10秒"},
+ {"model_name":"choices","description":"5/10/15s"},
+ {"model_name":"max","description":"最大30秒"},
+ {"model_name":"ambiguous","description":"720p 5-30s / 4k 5-10s"}]}`))
+	require.NoError(t, err)
+	require.Len(t, rows, 5)
+	assert.Equal(t, "4-15s", rows[0].Duration)
+	assert.Equal(t, 8, rows[0].DefaultSeconds)
+	assert.Equal(t, []string{"720p"}, rows[0].Resolutions)
+	require.Len(t, rows[0].Options, 1)
+	assert.Equal(t, "5-10s", rows[0].Options[0].Duration)
+	assert.Equal(t, "10s", rows[1].Duration)
+	assert.Equal(t, "5/10/15s", rows[2].Duration)
+	assert.Equal(t, "≤30s", rows[3].Duration)
+	assert.True(t, rows[4].DurationConflict)
 }
 
 func TestPluginResolutionDescriptionsFollowUsableGroups(t *testing.T) {

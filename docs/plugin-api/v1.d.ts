@@ -58,7 +58,7 @@ export type UsageFieldSchema =
 export type UsageExample = {label: string; facts: Readonly<Record<string, string | number | boolean>>};
 export type UsageProfile = {models: readonly string[]; schema: Readonly<Record<string, UsageFieldSchema>>; examples?: readonly UsageExample[]};
 /** Display-only request member description for the model catalog; it never affects relay validation or billing. */
-export type ModelResolution = { resolution: string; description?: string; enabled: boolean };
+export type ModelResolution = { resolution: string; duration?: string; description?: string; enabled: boolean };
 export type RequestParameter = {
   name: string;
   type: "string" | "integer" | "number" | "boolean" | "enum" | "object" | "array";

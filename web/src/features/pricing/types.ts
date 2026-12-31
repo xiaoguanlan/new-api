@@ -92,6 +92,7 @@ export type RequestParameter = {
 }
 
 export type ModelResolution = {
+  duration?: string
   plugin_key: string
   plugin_name: string
   resolution: string

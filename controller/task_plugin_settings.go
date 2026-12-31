@@ -132,7 +132,8 @@ func PutTaskPluginSettings(c *gin.Context) {
 }
 
 type taskPluginUpstreamModelsRequest struct {
-	ChannelID int `json:"channel_id" binding:"required"`
+	ChannelID int  `json:"channel_id" binding:"required"`
+	SavedOnly bool `json:"saved_only"`
 }
 
 // FetchTaskPluginUpstreamModels answers the models one bound channel's
@@ -159,7 +160,7 @@ func FetchTaskPluginUpstreamModels(c *gin.Context) {
 		return
 	}
 	if c.Param("key") == "meaicc" {
-		catalog, err := fetchMeaiccModelCatalog(c.Request.Context(), channel)
+		catalog, err := meaiccCatalog(c.Request.Context(), channel, request.SavedOnly)
 		if err != nil {
 			common.ApiErrorT(c, "Failed to fetch models: {{error}}", map[string]any{"error": err.Error()})
 			return

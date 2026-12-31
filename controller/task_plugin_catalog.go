@@ -17,17 +17,23 @@ import (
 )
 
 type taskPluginUpstreamModel struct {
-	ID                 string   `json:"id"`
-	Description        string   `json:"description,omitempty"`
-	Resolutions        []string `json:"resolutions"`
-	ResolutionSource   string   `json:"resolution_source,omitempty"`
-	ResolutionConflict bool     `json:"resolution_conflict,omitempty"`
+	Duration           string            `json:"duration,omitempty"`
+	DurationConflict   bool              `json:"duration_conflict,omitempty"`
+	DefaultSeconds     int               `json:"default_seconds,omitempty"`
+	Options            []meaiccOption    `json:"model_resolutions,omitempty"`
+	Parameters         []meaiccParameter `json:"request_parameters,omitempty"`
+	ID                 string            `json:"id"`
+	Description        string            `json:"description,omitempty"`
+	Resolutions        []string          `json:"resolutions"`
+	ResolutionSource   string            `json:"resolution_source,omitempty"`
+	ResolutionConflict bool              `json:"resolution_conflict,omitempty"`
 }
 
 var meaiccDescriptionResolution = regexp.MustCompile(`(?i)([0-9]{3,4})\s*p\b|\b4k\b`)
 var meaiccModelResolution = regexp.MustCompile(`(?i)(?:^|[-_])([0-9]{3,4})(?:p)?$|(?:^|[-_])(4k)$`)
 
 type taskPluginUpstreamCatalog struct {
+	FetchedAt       int64                     `json:"fetched_at,omitempty"`
 	Models          []string                  `json:"models"`
 	ModelDetails    []taskPluginUpstreamModel `json:"model_details"`
 	MetadataWarning string                    `json:"metadata_warning,omitempty"`
@@ -98,22 +104,19 @@ func readTaskPluginCatalog(ctx context.Context, channel *model.Channel, key, pat
 
 func parseMeaiccModelDetails(ids []string, body []byte) ([]taskPluginUpstreamModel, error) {
 	var catalog struct {
-		Success *bool `json:"success"`
-		Data    []struct {
-			Name        string `json:"model_name"`
-			Description string `json:"description"`
-		} `json:"data"`
+		Success *bool              `json:"success"`
+		Data    []meaiccPricingRow `json:"data"`
 	}
 	if err := common.Unmarshal(body, &catalog); err != nil || catalog.Data == nil || catalog.Success != nil && !*catalog.Success {
 		return nil, fmt.Errorf("upstream model descriptions have an invalid format")
 	}
-	descriptions := make(map[string]string, len(catalog.Data))
+	rows := make(map[string]meaiccPricingRow, len(catalog.Data))
 	for _, row := range catalog.Data {
-		descriptions[row.Name] = strings.TrimSpace(row.Description)
+		rows[row.Name] = row
 	}
 	details := make([]taskPluginUpstreamModel, 0, len(ids))
 	for _, id := range ids {
-		entry := taskPluginUpstreamModel{ID: id, Description: descriptions[id], Resolutions: []string{}}
+		entry := taskPluginUpstreamModel{ID: id, Description: strings.TrimSpace(rows[id].Description), Resolutions: []string{}}
 		for _, match := range meaiccDescriptionResolution.FindAllStringSubmatch(entry.Description, -1) {
 			resolution := "4k"
 			if match[1] != "" {
@@ -152,7 +155,7 @@ func parseMeaiccModelDetails(ids []string, body []byte) ([]taskPluginUpstreamMod
 				}
 			}
 		}
-		// Only the textual metadata is returned, never upstream pricing or URLs.
+		entry.applyParameters(rows[id])
 		details = append(details, entry)
 	}
 	return details, nil

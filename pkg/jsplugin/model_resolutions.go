@@ -12,6 +12,7 @@ import (
 // It never grants routing access; plugins enforce availability in their hooks.
 type ModelResolution struct {
 	Resolution  string `json:"resolution"`
+	Duration    string `json:"duration,omitempty"`
 	Description string `json:"description,omitempty"`
 	Enabled     bool   `json:"enabled"`
 }
@@ -42,7 +43,7 @@ func decodeModelResolutions(value any) (map[string][]ModelResolution, error) {
 				return nil, fmt.Errorf("modelResolutions %q entry must be an object", name)
 			}
 			for key := range entry {
-				if key != "resolution" && key != "description" && key != "enabled" {
+				if key != "resolution" && key != "description" && key != "enabled" && key != "duration" {
 					return nil, fmt.Errorf("modelResolutions has unknown property %q", key)
 				}
 			}
@@ -56,12 +57,16 @@ func decodeModelResolutions(value any) (map[string][]ModelResolution, error) {
 			if err != nil || utf8.RuneCountInString(description) > 1024 {
 				return nil, fmt.Errorf("modelResolutions %q description must be at most 1024 characters", name)
 			}
+			duration, err := stringMetaField(entry, "duration")
+			if err != nil || utf8.RuneCountInString(duration) > 128 {
+				return nil, fmt.Errorf("modelResolutions %q duration must be at most 128 characters", name)
+			}
 			enabled, ok := entry["enabled"].(bool)
 			if !ok {
 				return nil, fmt.Errorf("modelResolutions %q enabled must be a boolean", name)
 			}
 			values[strings.ToLower(resolution)] = true
-			resolutions = append(resolutions, ModelResolution{Resolution: resolution, Description: description, Enabled: enabled})
+			resolutions = append(resolutions, ModelResolution{Resolution: resolution, Duration: duration, Description: description, Enabled: enabled})
 		}
 		result[name] = resolutions
 	}

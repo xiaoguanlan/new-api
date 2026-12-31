@@ -230,14 +230,31 @@ export type PluginMetaPreview = {
 }
 
 export type TaskPluginUpstreamModel = {
+  duration?: string
+  duration_conflict?: boolean
+  default_seconds?: number
+  model_resolutions?: {
+    resolution: string
+    duration?: string
+    description?: string
+  }[]
+  request_parameters?: {
+    name: string
+    type: string
+    default?: unknown
+    min?: number
+    max?: number
+    enum?: unknown[]
+  }[]
   id: string
   description?: string
   resolutions: string[]
-  resolution_source?: 'description' | 'model_name'
+  resolution_source?: 'description' | 'model_name' | 'parameters'
   resolution_conflict?: boolean
 }
 
 export type TaskPluginUpstreamCatalog = {
+  fetched_at?: number
   models: string[]
   model_details?: TaskPluginUpstreamModel[]
   metadata_warning?: string

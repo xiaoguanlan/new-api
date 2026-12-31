@@ -123,6 +123,7 @@ it('keeps disabled resolutions and their parameter instructions visible', () => 
         plugin_key: 'meaicc',
         plugin_name: 'Meaicc',
         resolution: '1080p',
+        duration: '5-30s',
         description: 'First and last frames',
         enabled: false,
       },
@@ -130,5 +131,9 @@ it('keeps disabled resolutions and their parameter instructions visible', () => 
   }
   render(<ModelDetailsApi model={model} endpointMap={{}} />)
   expect(screen.getByText('First and last frames')).toBeVisible()
+  expect(
+    screen.getByRole('columnheader', { name: 'Supported duration' })
+  ).toBeVisible()
+  expect(screen.getByText('5-30s')).toBeVisible()
   expect(screen.getByText('Disabled')).toBeVisible()
 })

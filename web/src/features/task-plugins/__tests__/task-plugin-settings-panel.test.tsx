@@ -24,6 +24,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest'
 import { getChannels } from '@/features/channels/api'
 
 import { TaskPluginSettingsPanel } from '../components/task-plugin-settings-panel'
+import { planUpdate, upstreamMetadata } from '../lib/model-catalog'
 import type { TaskPluginSettingsView } from '../types'
 
 const settingsApi = vi.hoisted(() => ({
@@ -31,6 +32,7 @@ const settingsApi = vi.hoisted(() => ({
   updateTaskPluginSettings: vi.fn(),
   resetTaskPluginSettings: vi.fn(),
   fetchTaskPluginUpstreamModels: vi.fn(),
+  getTaskPluginUpstreamModels: vi.fn().mockResolvedValue({ models: [] }),
 }))
 vi.mock('@/features/task-plugins/api', () => settingsApi)
 vi.mock('@/features/channels/api', () => ({
@@ -237,7 +239,9 @@ describe('TaskPluginSettingsPanel', () => {
     // The channel list is empty in this fixture, so the fetch button stays
     // disabled until a channel is selected; the picker therefore has no
     // selectable option and the mutation is not reachable. Assert the guard.
-    const fetchButton = await screen.findByRole('button', { name: 'Fetch' })
+    const fetchButton = await screen.findByRole('button', {
+      name: 'Fetch models',
+    })
     expect(fetchButton).toBeDisabled()
   })
 
@@ -310,7 +314,7 @@ describe('TaskPluginSettingsPanel', () => {
 
     await user.click(await screen.findByRole('combobox', { name: 'Channel' }))
     await user.click(await screen.findByRole('option', { name: 'ccapi' }))
-    await user.click(screen.getByRole('button', { name: 'Fetch' }))
+    await user.click(screen.getByRole('button', { name: 'Fetch models' }))
     await user.click(
       await screen.findByRole('button', {
         name: 'Configure all fetched models',
@@ -369,7 +373,7 @@ test('parameter instructions for a disabled resolution remain editable and are s
 })
 
 test('searching and selecting an upstream model fills its resolution and instructions', async () => {
-  getChannels.mockResolvedValueOnce({
+  vi.mocked(getChannels).mockResolvedValueOnce({
     success: true,
     data: {
       items: [
@@ -387,6 +391,7 @@ test('searching and selecting an upstream model fills its resolution and instruc
       {
         id: 'cc-sd2.5-720',
         description: 'First frame; 5-30s',
+        duration: '5-30s',
         resolutions: ['720p'],
         resolution_source: 'description',
       },
@@ -398,7 +403,7 @@ test('searching and selecting an upstream model fills its resolution and instruc
   await user.click(
     await screen.findByRole('option', { name: 'Meaicc test channel' })
   )
-  await user.click(screen.getByRole('button', { name: 'Fetch' }))
+  await user.click(screen.getByRole('button', { name: 'Fetch models' }))
   await screen.findByRole('button', { name: 'Configure all fetched models' })
   await user.click(screen.getByRole('button', { name: 'Add model' }))
   const region = screen.getByRole('region', { name: 'Standalone models' })
@@ -412,17 +417,136 @@ test('searching and selecting an upstream model fills its resolution and instruc
     'cc-sd2.5-720'
   )
   expect(within(region).getByLabelText('Resolution')).toHaveValue('720p')
+  expect(within(region).getByLabelText('Supported duration')).toHaveValue(
+    '5-30s'
+  )
   const instructions = within(region).getByLabelText('Parameter instructions')
   expect(instructions).toHaveValue('First frame; 5-30s')
   await user.clear(instructions)
   await user.type(instructions, 'Manual instructions')
-  await user.click(screen.getByRole('button', { name: 'Fetch' }))
+  await user.click(screen.getByRole('button', { name: 'Fetch models' }))
   await screen.findByRole('button', { name: 'Configure all fetched models' })
   expect(instructions).toHaveValue('Manual instructions')
 })
 
+test('saved channel catalog is searchable before fetching and updates require confirmation', async () => {
+  vi.mocked(getChannels).mockResolvedValueOnce({
+    success: true,
+    data: {
+      items: [
+        {
+          id: 21,
+          name: 'Saved channel',
+          setting: JSON.stringify({ task_plugin_key: 'meaicc' }),
+        },
+      ],
+    },
+  } as never)
+  const catalog = {
+    models: ['cc-sd2.6-720', 'cc-sd2.5-1080'],
+    model_details: [
+      {
+        id: 'cc-sd2.6-720',
+        resolutions: ['720p'],
+        duration: '5-30s',
+        description: 'New instructions',
+      },
+      {
+        id: 'cc-sd2.5-1080',
+        resolutions: ['1080p'],
+        duration: '5-10s',
+        description: 'Tier instructions',
+      },
+    ],
+  }
+  settingsApi.getTaskPluginUpstreamModels.mockResolvedValueOnce(catalog)
+  fetchTaskPluginUpstreamModels.mockResolvedValueOnce(catalog)
+  updateTaskPluginSettings.mockResolvedValue(makeView())
+  const view = makeView()
+  Object.assign((view.settings.models as [object])[0], {
+    description: 'Keep my instructions',
+  })
+  renderPanel(view)
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('combobox', { name: 'Channel' }))
+  await user.click(await screen.findByRole('option', { name: 'Saved channel' }))
+  await user.type(await screen.findByLabelText('Search models'), '1080p')
+  expect(screen.getByText('Tier instructions')).toBeVisible()
+  expect(screen.queryByText('New instructions')).not.toBeInTheDocument()
+  expect(fetchTaskPluginUpstreamModels).not.toHaveBeenCalled()
+  await user.click(screen.getByRole('button', { name: 'Update models' }))
+  const dialog = await screen.findByRole('alertdialog')
+  expect(within(dialog).getByText('Manual value kept')).toBeVisible()
+  expect(updateTaskPluginSettings).not.toHaveBeenCalled()
+  await user.click(within(dialog).getByRole('button', { name: /Save changes/ }))
+  expect(updateTaskPluginSettings).toHaveBeenCalledWith(
+    'meaicc',
+    expect.objectContaining({
+      models: [
+        expect.objectContaining({
+          duration: '5-30s',
+          description: 'Keep my instructions',
+          sourceChannel: 21,
+        }),
+      ],
+      families: [
+        expect.objectContaining({
+          tiers: expect.arrayContaining([
+            expect.objectContaining({ duration: '5-10s', enabled: false }),
+          ]),
+        }),
+      ],
+    })
+  )
+})
+
+test('a tier rejects an incompatible default and bulk updates respect channel and manual edits', () => {
+  const detail = {
+    id: 'video',
+    resolutions: ['720p', '4k'],
+    default_seconds: 5,
+    model_resolutions: [{ resolution: '4K', duration: '8/15s' }],
+    description: 'Updated',
+  }
+  expect(upstreamMetadata(detail, '2160p')).toMatchObject({
+    duration: '8/15s',
+    defaultSeconds: undefined,
+  })
+  const model = {
+    id: 1,
+    name: 'local',
+    upstream: 'video',
+    resolution: '4k',
+    sourceChannel: 21,
+    enabled: true,
+    description: 'Manual',
+    syncedFields: 'duration',
+    duration: '5-15s',
+    defaultSeconds: 5,
+  }
+  const details = new Map([[detail.id, detail]])
+  const scope = {
+    standalone: true,
+    families: true,
+    resolution: true,
+    duration: true,
+    description: true,
+    defaultSeconds: true,
+    overwrite: true,
+  }
+  const plan = planUpdate([model], [], details, 21, scope)
+  expect(plan.changes).toEqual([expect.objectContaining({ field: 'conflict' })])
+  expect(plan.models).toEqual([model])
+  expect(planUpdate([model], [], details, 22, scope).changes).toEqual([])
+  expect(
+    planUpdate([model], [], details, 21, { ...scope, duration: false }).models
+  ).toEqual([
+    { ...model, description: 'Updated', syncedFields: 'duration,description' },
+  ])
+})
+
 test('conflicting upstream resolution information requires manual confirmation', async () => {
-  getChannels.mockResolvedValueOnce({
+  vi.mocked(getChannels).mockResolvedValueOnce({
     success: true,
     data: {
       items: [
@@ -451,7 +575,7 @@ test('conflicting upstream resolution information requires manual confirmation',
   await user.click(
     await screen.findByRole('option', { name: 'Meaicc test channel' })
   )
-  await user.click(screen.getByRole('button', { name: 'Fetch' }))
+  await user.click(screen.getByRole('button', { name: 'Fetch models' }))
   await screen.findByRole('button', { name: 'Configure all fetched models' })
   await user.click(screen.getByRole('button', { name: 'Add model' }))
   const region = screen.getByRole('region', { name: 'Standalone models' })

@@ -61,6 +61,15 @@ export function ModelResolutionList(props: { model: PricingModel }) {
             header: t('Resolution'),
             cell: (row) => row.resolution || '—',
           },
+          ...(rows.some((row) => row.duration || row.plugin_key === 'meaicc')
+            ? [
+                {
+                  id: 'duration',
+                  header: t('Supported duration'),
+                  cell: (row: (typeof rows)[number]) => row.duration || '—',
+                },
+              ]
+            : []),
           {
             id: 'description',
             header: t('Parameter instructions'),

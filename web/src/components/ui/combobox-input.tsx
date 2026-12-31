@@ -99,7 +99,8 @@ export function ComboboxInput({
     return options.filter(
       (option) =>
         option.label.toLowerCase().includes(search) ||
-        option.value.toLowerCase().includes(search)
+        option.value.toLowerCase().includes(search) ||
+        option.description?.toLowerCase().includes(search)
     )
   }, [options, searchValue, searchChanged])
 
@@ -312,6 +313,7 @@ export function ComboboxInput({
                     key={option.value}
                     id={`${listId}-${index}`}
                     role='option'
+                    aria-label={option.label}
                     aria-selected={value === option.value}
                     data-highlighted={index === highlightedIndex}
                     className={cn(
@@ -333,7 +335,17 @@ export function ComboboxInput({
                       )}
                     />
                     {option.icon && <span aria-hidden>{option.icon}</span>}
-                    <span className='truncate'>{option.label}</span>
+                    <span className='min-w-0'>
+                      <span className='block truncate'>{option.label}</span>
+                      {option.description && (
+                        <span
+                          className='text-muted-foreground block truncate text-xs'
+                          title={option.description}
+                        >
+                          {option.description}
+                        </span>
+                      )}
+                    </span>
                   </li>
                 ))}
               </ul>

@@ -236,6 +236,18 @@ export async function resetTaskPluginSettings(key: string) {
   return requireSuccess(response.data)
 }
 
+export async function getTaskPluginUpstreamModels(
+  key: string,
+  channelId: number
+) {
+  const response = await api.post<ApiResponse<TaskPluginUpstreamCatalog>>(
+    `/api/plugin/task/${encodeURIComponent(key)}/upstream_models`,
+    { channel_id: channelId, saved_only: true },
+    mutationConfig
+  )
+  return requireSuccess(response.data)
+}
+
 /** Fetches the models one bound channel's upstream currently advertises. */
 export async function fetchTaskPluginUpstreamModels(
   key: string,

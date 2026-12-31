@@ -58,7 +58,7 @@
       "propertyNames": {"type": "string", "minLength": 1, "maxLength": 128},
       "additionalProperties": {"type": "array", "maxItems": 64, "items": {
         "type": "object", "additionalProperties": false, "required": ["resolution", "enabled"],
-        "properties": {"resolution": {"type": "string", "maxLength": 16}, "description": {"type": "string", "maxLength": 1024}, "enabled": {"type": "boolean"}}
+        "properties": {"resolution": {"type": "string", "maxLength": 16}, "duration": {"type": "string", "maxLength": 128}, "description": {"type": "string", "maxLength": 1024}, "enabled": {"type": "boolean"}}
       }}
     },
     "requestSchema": {

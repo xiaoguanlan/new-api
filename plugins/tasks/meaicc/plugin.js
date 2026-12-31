@@ -151,6 +151,10 @@ const SETTINGS_SCHEMA = {
               fields: {
                 resolution: { type: "string", required: true, maxLength: 16 },
                 description: PARAMETER_DESCRIPTION,
+                duration: { type: "string", maxLength: 128 },
+                defaultSeconds: { type: "number", minimum: 1, maximum: MAX_SECONDS },
+                sourceChannel: { type: "number", minimum: 1 },
+                syncedFields: { type: "string", maxLength: 128 },
                 upstream: { type: "string", required: true, maxLength: 128 },
                 enabled: { type: "boolean", description: { en: "Whether the tier is enabled", zh: "是否启用该档位" } },
               },
@@ -169,6 +173,10 @@ const SETTINGS_SCHEMA = {
           upstream: { type: "string", required: true, maxLength: 128, description: { en: "Upstream model name", zh: "上游模型名" } },
           resolution: { type: "string", maxLength: 16, description: { en: "Fixed resolution", zh: "固定分辨率" } },
           description: PARAMETER_DESCRIPTION,
+          duration: { type: "string", maxLength: 128 },
+          defaultSeconds: { type: "number", minimum: 1, maximum: MAX_SECONDS },
+          sourceChannel: { type: "number", minimum: 1 },
+          syncedFields: { type: "string", maxLength: 128 },
           enabled: { type: "boolean", description: { en: "Whether the model is enabled", zh: "是否启用该模型" } },
         },
       },
@@ -250,6 +258,7 @@ function modelConfig(settings) {
     const upstreams = {};
     const disabled = [];
     const descriptions = {};
+    const durations = {};
     const tiers = Array.isArray(entry.tiers) ? entry.tiers : [];
     for (const tierEntry of tiers) {
       if (!isPlainObject(tierEntry)) continue;
@@ -264,6 +273,7 @@ function modelConfig(settings) {
       if (upstreams[resolution]) continue;
       upstreams[resolution] = upstream;
       descriptions[resolution] = trimmed(tierEntry.description);
+      durations[resolution] = tierEntry;
       rawResolutions[upstream.toLowerCase()] = resolution;
       if (tierEntry.enabled === false) disabled.push(resolution);
     }
@@ -281,7 +291,11 @@ function modelConfig(settings) {
       upstreams: upstreams,
       disabled: disabled,
       descriptions: descriptions,
+      durations: durations,
     };
+    for (const resolution of Object.keys(durations)) {
+      durations[resolution] = durationRule(durations[resolution], families[name]);
+    }
   }
 
   const configuredModels = Array.isArray(source.models) ? source.models : [];
@@ -296,7 +310,7 @@ function modelConfig(settings) {
       // passthrough branch and reach the upstream anyway.
       delete additions[folded];
       disabledModels[folded] = true;
-      disabledDetails[folded] = { name: name, resolution: normalizeResolution(entry.resolution) || resolutionFromModelName(upstream, rawResolutions), description: trimmed(entry.description) };
+      disabledDetails[folded] = { name: name, resolution: normalizeResolution(entry.resolution) || resolutionFromModelName(upstream, rawResolutions), description: trimmed(entry.description), duration: durationRule(entry, null) };
       continue;
     }
     const resolution = normalizeResolution(entry.resolution);
@@ -305,7 +319,7 @@ function modelConfig(settings) {
     }
     delete disabledModels[folded];
     delete disabledDetails[folded];
-    additions[folded] = { name: name, upstream: upstream, resolution: resolution, description: trimmed(entry.description) };
+    additions[folded] = { name: name, upstream: upstream, resolution: resolution, description: trimmed(entry.description), duration: durationRule(entry, null) };
     // Completion facts name the upstream model, so its resolution must resolve
     // the same way the submission priced it.
     if (resolution) rawResolutions[upstream.toLowerCase()] = resolution;
@@ -401,7 +415,7 @@ function resolveTarget(ctx, req) {
         ? named
         : requestedResolution(req || {}, offered) || defaultResolution(family);
       if (offered.indexOf(tier) < 0) throw new Error("model " + grouped + " does not offer resolution " + tier);
-      return { upstream: mapped, resolution: tier, group: grouped };
+      return { upstream: mapped, resolution: tier, duration: family.durations[tier], group: grouped };
     }
     // Only an offered tier can be submitted, so a disabled tier never reaches
     // billing even when a client guesses its name.
@@ -415,7 +429,7 @@ function resolveTarget(ctx, req) {
     if (!upstream) {
       throw new Error("model " + grouped + " does not offer resolution " + tier + "; use one of " + offered.join(", "));
     }
-    return { upstream: upstream, resolution: tier, group: grouped };
+    return { upstream: upstream, resolution: tier, duration: family.durations[tier], group: grouped };
   }
   const addition = config.additions[foldedModel(origin)] || config.additions[foldedModel(mapped)];
   if (addition) {
@@ -426,7 +440,7 @@ function resolveTarget(ctx, req) {
     if (requested && fixed && requested !== fixed) {
       throw new Error("model " + addition.name + " is fixed to " + fixed + " and does not accept resolution " + requested);
     }
-    return { upstream: addition.upstream, resolution: fixed || requested || "", group: "" };
+    return { upstream: addition.upstream, duration: addition.duration, resolution: fixed || requested || "", group: "" };
   }
   if (config.disabledModels[foldedModel(origin)] || config.disabledModels[foldedModel(mapped)]) {
     throw new Error("model " + origin + " is disabled by the administrator");
@@ -439,12 +453,58 @@ function resolveTarget(ctx, req) {
   return { upstream: mapped, resolution: fixed || requested || "", group: "" };
 }
 
-function requestedSeconds(req) {
-  const raw = req && req.seconds !== undefined && req.seconds !== null ? req.seconds : req && req.duration;
-  if (raw === undefined || raw === null || trimmed(raw) === "") return DEFAULT_SECONDS;
-  const seconds = Number(raw);
-  if (!Number.isFinite(seconds) || seconds <= 0 || seconds > MAX_SECONDS) {
-    throw new Error("seconds must be between 1 and " + MAX_SECONDS);
+// A tier can override the series window. The label is also the public value,
+// so a discrete list is never treated as an inclusive range.
+function durationRule(entry, family) {
+  let min = family ? family.minSeconds : 1;
+  let max = family ? family.maxSeconds : MAX_SECONDS;
+  let choices = [];
+  let label = trimmed(entry.duration).toLowerCase();
+  if (label) {
+    if (/^≤\d+s$/.test(label)) {
+      min = 1;
+      max = Number(label.slice(1, -1));
+    } else if (/^\d+-\d+s$/.test(label)) {
+      const bounds = label.slice(0, -1).split("-");
+      min = Number(bounds[0]);
+      max = Number(bounds[1]);
+    } else if (/^\d+(\/\d+)*s$/.test(label)) {
+      choices = label.slice(0, -1).split("/").map(Number);
+      min = Math.min.apply(null, choices);
+      max = Math.max.apply(null, choices);
+    } else {
+      throw new Error("Invalid duration range");
+    }
+  } else if (family && (min !== 1 || max !== MAX_SECONDS)) {
+    label = (min === max ? min : min + "-" + max) + "s";
+  }
+  if (!Number.isInteger(min) || !Number.isInteger(max) || min < 1 || max > MAX_SECONDS || min > max) {
+    throw new Error("Invalid duration range");
+  }
+  let fallback = Math.min(Math.max(DEFAULT_SECONDS, min), max);
+  if (choices.length && choices.indexOf(fallback) < 0) fallback = choices[0];
+  const seconds = entry.defaultSeconds === undefined ? fallback : entry.defaultSeconds;
+  if (!Number.isInteger(seconds) || seconds < min || seconds > max || (choices.length && choices.indexOf(seconds) < 0)) {
+    throw new Error("Default duration is outside the supported durations");
+  }
+  return { minSeconds: min, maxSeconds: max, defaultSeconds: seconds, choices: choices, label: label };
+}
+
+function requestedSeconds(req, target) {
+  const rule = target.duration || durationRule({}, null);
+  const raw = req.seconds === undefined || req.seconds === null ? req.duration : req.seconds;
+  const seconds = raw === undefined || raw === null || trimmed(raw) === "" ? rule.defaultSeconds : Number(raw);
+  if (!Number.isInteger(seconds) || seconds < rule.minSeconds || seconds > rule.maxSeconds) {
+    throw new Error("seconds must be between " + rule.minSeconds + " and " + rule.maxSeconds + " for " + (target.group || target.upstream));
+  }
+  if (rule.choices.length && rule.choices.indexOf(seconds) < 0) {
+    throw new Error("Unsupported duration; use " + rule.label);
+  }
+  if (req.duration !== undefined && req.duration !== null && Number(req.duration) !== seconds) throw new Error("seconds and duration disagree");
+  if (isPlainObject(req.metadata)) {
+    for (const key of ["seconds", "duration"]) {
+      if (req.metadata[key] !== undefined && Number(req.metadata[key]) !== seconds) throw new Error("metadata duration disagrees with seconds");
+    }
   }
   return seconds;
 }
@@ -490,7 +550,7 @@ function requestSchemaForFamily(family, tiers) {
       type: "integer",
       min: min,
       max: max,
-      default: Math.min(Math.max(DEFAULT_SECONDS, min), max),
+      default: family.defaultSeconds || Math.min(Math.max(DEFAULT_SECONDS, min), max),
       description: { en: "Video length in seconds", zh: "视频时长（秒）" },
     },
     {
@@ -518,17 +578,24 @@ export function applySettings(settings) {
     const family = config.families[model];
     const tiers = enabledTiersOf(family);
     modelResolutions[model] = tiersOf(family).map(function (resolution) {
-      return { resolution: resolution, description: family.descriptions[resolution] || "", enabled: tiers.indexOf(resolution) >= 0 };
+      return { resolution: resolution, duration: family.durations[resolution].label, description: family.descriptions[resolution] || "", enabled: tiers.indexOf(resolution) >= 0 };
     });
     if (!tiers.length) continue;
     const examples = [];
     for (const tier of tiers) {
-      examples.push({ label: tier + " · " + DEFAULT_SECONDS + "s", facts: { seconds: DEFAULT_SECONDS, resolution: tier } });
+      const seconds = family.durations[tier].defaultSeconds;
+      examples.push({ label: tier + " · " + seconds + "s", facts: { seconds: seconds, resolution: tier } });
     }
     published[model.toLowerCase()] = true;
     models.push(model);
     profiles.push({ models: [model], schema: usageSchemaFor(tiers), examples: examples });
-    requestSchema[model] = requestSchemaForFamily(family, tiers);
+    const preferred = tiers.indexOf(family.defaultResolution) >= 0 ? family.defaultResolution : tiers[0];
+    requestSchema[model] = requestSchemaForFamily({
+      defaultResolution: preferred,
+      minSeconds: Math.min.apply(null, tiers.map(function (tier) { return family.durations[tier].minSeconds; })),
+      maxSeconds: Math.max.apply(null, tiers.map(function (tier) { return family.durations[tier].maxSeconds; })),
+      defaultSeconds: family.durations[preferred].defaultSeconds,
+    }, tiers);
   }
   for (const key of Object.keys(config.additions)) {
     const addition = config.additions[key];
@@ -537,14 +604,14 @@ export function applySettings(settings) {
     models.push(addition.name);
     const fixed = addition.resolution || resolutionFromModelName(addition.upstream, config.rawResolutions);
     const tiers = [fixed].filter(Boolean);
-    modelResolutions[addition.name] = [{ resolution: fixed, description: addition.description, enabled: true }];
-    requestSchema[addition.name] = requestSchemaForFamily({ minSeconds: 1, maxSeconds: MAX_SECONDS, defaultResolution: fixed }, tiers.length ? tiers : TIERS);
+    modelResolutions[addition.name] = [{ resolution: fixed, duration: addition.duration.label, description: addition.description, enabled: true }];
+    requestSchema[addition.name] = requestSchemaForFamily(Object.assign({ defaultResolution: fixed }, addition.duration), tiers.length ? tiers : TIERS);
     profiles.push({ models: [addition.name], schema: usageSchemaFor(tiers.length ? tiers : TIERS), examples: [] });
   }
   for (const key of Object.keys(config.disabledDetails)) {
     const entry = config.disabledDetails[key];
     if (!familyKey(entry.name, config.families)) {
-      modelResolutions[entry.name] = [{ resolution: entry.resolution, description: entry.description, enabled: false }];
+      modelResolutions[entry.name] = [{ resolution: entry.resolution, duration: entry.duration.label, description: entry.description, enabled: false }];
     }
   }
   return { models: models, usageProfiles: profiles, requestSchema: requestSchema, modelResolutions: modelResolutions };
@@ -558,7 +625,7 @@ export const meta = {
     en: "Meaicc video gateway: one model per family with per-resolution tiers",
     zh: "Meaicc 视频网关：同系列模型按分辨率归集调用",
   },
-  version: "1.4.0",
+  version: "1.5.0",
   author: { name: "Meaicc" },
   // Every client model comes from the model configuration, which starts
   // empty; the plugin itself declares none and serves no model until the
@@ -629,11 +696,7 @@ export function buildSubmitRequest(ctx) {
   const req = ctx.requestBody || {};
   if (!trimmed(req.prompt)) throw new Error("field prompt is required");
   const target = resolveTarget(ctx, req);
-  const seconds = requestedSeconds(req);
-  const family = target.group ? modelConfig(ctx.settings).families[target.group] : null;
-  if (family && (seconds < family.minSeconds || seconds > family.maxSeconds)) {
-    throw new Error("seconds must be between " + family.minSeconds + " and " + family.maxSeconds + " for " + target.group);
-  }
+  const seconds = requestedSeconds(req, target);
   const values = {};
   for (const key of Object.keys(req)) {
     // resolution only selects the upstream model; meaicc never sees it.
@@ -641,7 +704,8 @@ export function buildSubmitRequest(ctx) {
     values[key] = req[key];
   }
   values.model = target.upstream;
-  if (values.seconds === undefined && values.duration === undefined) values.seconds = seconds;
+  if (values.seconds !== undefined || values.duration === undefined) values.seconds = seconds;
+  if (values.duration !== undefined) values.duration = seconds;
   const headers = { Authorization: "Bearer " + ctx.apiKey };
   if ((ctx.files || []).length) {
     const parts = [];
@@ -686,7 +750,7 @@ export function parseSubmitResponse(ctx, resp) {
 export function extractUsage(ctx) {
   const req = ctx.requestBody || {};
   const target = resolveTarget(ctx, req);
-  const facts = { seconds: Math.min(requestedSeconds(req), MAX_SECONDS) };
+  const facts = { seconds: requestedSeconds(req, target) };
   if (target.resolution) facts.resolution = target.resolution;
   return facts;
 }
