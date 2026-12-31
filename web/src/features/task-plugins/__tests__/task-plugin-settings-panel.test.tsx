@@ -341,6 +341,26 @@ describe('TaskPluginSettingsPanel', () => {
       },
     ])
   })
+
+  test('saving a model configuration invalidates the overview model query', async () => {
+    vi.mocked(updateTaskPluginSettings).mockResolvedValue(makeView())
+    const queryClient = renderPanel(makeView())
+    queryClient.setQueryData(['dashboard', 'overview', 'user-models'], [
+      'old-model',
+    ])
+    queryClient.setQueryData(['task-plugin-options'], [{ key: 'meaicc' }])
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('button', { name: 'Save' }))
+
+    expect(
+      queryClient.getQueryState(['dashboard', 'overview', 'user-models'])
+        ?.isInvalidated
+    ).toBe(true)
+    expect(
+      queryClient.getQueryState(['task-plugin-options'])?.isInvalidated
+    ).toBe(true)
+  })
 })
 
 test('parameter instructions for a disabled resolution remain editable and are saved', async () => {

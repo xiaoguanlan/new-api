@@ -255,6 +255,10 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView }) {
     queryClient.invalidateQueries({ queryKey: ['task-plugin'] })
     queryClient.invalidateQueries({ queryKey: ['task-plugins'] })
     queryClient.invalidateQueries({ queryKey: ['pricing'] })
+    queryClient.invalidateQueries({
+      queryKey: ['dashboard', 'overview', 'user-models'],
+    })
+    queryClient.invalidateQueries({ queryKey: ['task-plugin-options'] })
   }
 
   const meaicc = props.view.plugin_key === 'meaicc'
