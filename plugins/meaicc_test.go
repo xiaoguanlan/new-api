@@ -393,6 +393,108 @@ func TestMeaiccCompletionUsageReadsUpstreamResolution(t *testing.T) {
 	assert.Equal(t, "1080p", facts["resolution"])
 }
 
+func TestMeaiccInputMediaUsageIsSummedWithOutputUsage(t *testing.T) {
+	plugin := newMeaiccPlugin(t)
+
+	usage := meaiccUsage(t, plugin, "seedance-2.5", map[string]any{
+		"prompt":          "a cat",
+		"seconds":         8,
+		"input_reference": "https://cdn.example/first.png",
+		"images":          []any{"https://cdn.example/second.png"},
+		"video_url":       "https://cdn.example/reference.mp4",
+		"audio_url":       "https://cdn.example/reference.mp3",
+	})
+	assert.Equal(t, float64(2), usage["input_images"])
+	assert.Equal(t, float64(3600), usage["input_video_seconds"])
+	assert.Equal(t, float64(3600), usage["input_audio_seconds"])
+	assert.Equal(t, float64(8), usage["seconds"])
+
+	facts := callMeaicc(t, plugin, "extractUsageOnComplete", map[string]any{}, map[string]any{"status": "SUCCESS"}, map[string]any{
+		"model":   "cc-sd2.5-720",
+		"seconds": 8,
+		"usage": map[string]any{
+			"input_image_count":   2,
+			"input_video_seconds": 12.5,
+			"input_audio_seconds": 4.25,
+		},
+	})
+	assert.Equal(t, float64(8), facts["seconds"])
+	assert.Equal(t, float64(2), facts["input_images"])
+	assert.Equal(t, 12.5, facts["input_video_seconds"])
+	assert.Equal(t, 4.25, facts["input_audio_seconds"])
+
+	// The three input facts and the output fact are independent terms; the
+	// expression below is the exact total, not a second per-input multiplier.
+	total := facts["input_images"].(float64)*0.01 +
+		facts["input_video_seconds"].(float64)*0.02 +
+		facts["input_audio_seconds"].(float64)*0.03 +
+		facts["seconds"].(float64)*0.18
+	assert.InDelta(t, 0.02+0.25+0.1275+1.44, total, 1e-9)
+}
+
+func TestMeaiccInputMediaUsageIsBoundedAndKeepsReservationOnInvalidCompletion(t *testing.T) {
+	plugin := newMeaiccPlugin(t)
+
+	images := make([]any, 130)
+	for i := range images {
+		images[i] = "image.png"
+	}
+	usage := meaiccUsage(t, plugin, "seedance-2.5", map[string]any{
+		"prompt": "a cat",
+		"images": images,
+	})
+	assert.Equal(t, float64(128), usage["input_images"])
+
+	facts := callMeaicc(t, plugin, "extractUsageOnComplete", map[string]any{}, map[string]any{"status": "SUCCESS"}, map[string]any{
+		"model":   "cc-sd2.5-720",
+		"seconds": 8,
+		"usage": map[string]any{
+			"input_image_count":   1.5,
+			"input_video_seconds": 3601,
+			"input_audio_seconds": 3601,
+		},
+	})
+	assert.Equal(t, float64(8), facts["seconds"])
+	assert.NotContains(t, facts, "input_images")
+	assert.NotContains(t, facts, "input_video_seconds")
+	assert.NotContains(t, facts, "input_audio_seconds")
+}
+
+func TestMeaiccInputMediaSwitchesRejectDisabledInput(t *testing.T) {
+	plugin := newMeaiccPlugin(t)
+	settings := map[string]any{
+		"input_images_enabled": false,
+		"input_videos_enabled": false,
+		"input_audios_enabled": false,
+		"models": []any{
+			map[string]any{"name": "seedance-2.5", "upstream": "cc-sd2.5-720", "resolution": "720p", "enabled": true},
+		},
+		"families": []any{},
+	}
+	for _, tc := range []struct {
+		name string
+		body map[string]any
+	}{
+		{"image", map[string]any{"prompt": "a cat", "input_reference": "https://cdn.example/a.png"}},
+		{"video", map[string]any{"prompt": "a cat", "video_url": "https://cdn.example/a.mp4"}},
+		{"audio", map[string]any{"prompt": "a cat", "audio_url": "https://cdn.example/a.mp3"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := plugin.Engine.Call(t.Context(), "buildSubmitRequest", map[string]any{
+				"baseUrl":       "https://api.meaicc.com",
+				"apiKey":        "sk-gateway",
+				"model":         "seedance-2.5",
+				"upstreamModel": "seedance-2.5",
+				"action":        "image_to_video",
+				"requestBody":   tc.body,
+				"settings":      settings,
+			})
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "disabled")
+		})
+	}
+}
+
 func TestMeaiccTaskLifecycleHooks(t *testing.T) {
 	plugin := newMeaiccPlugin(t)
 
@@ -616,7 +718,7 @@ func TestMeaiccCatalogueSettingsPublishEveryConfiguredFamily(t *testing.T) {
 
 	schema, _ := object["requestSchema"].(map[string]any)
 	family, _ := schema["seedance-2.5"].([]any)
-	require.Len(t, family, 4)
+	require.Len(t, family, 7)
 	parameters := map[string]map[string]any{}
 	for _, raw := range family {
 		parameter, _ := raw.(map[string]any)

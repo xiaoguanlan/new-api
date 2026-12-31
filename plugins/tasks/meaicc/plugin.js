@@ -19,6 +19,10 @@
 //
 // meaicc's raw model names stay callable and pass through unchanged; their
 // resolution is read from the model name so the same expressions also price them.
+// Input media adds independent terms to the same expression:
+//
+//   ... + u("input_images") * 0.01 + u("input_video_seconds") * 0.02
+//       + u("input_audio_seconds") * 0.03
 
 const TIERS = ["480p", "720p", "1080p", "4k"];
 
@@ -116,6 +120,10 @@ const RAW_RESOLUTIONS = {
 
 const DEFAULT_SECONDS = 5;
 const MAX_SECONDS = 3600;
+// Input video/audio URLs do not carry their duration and the plugin cannot
+// inspect remote media. Reserve the host ceiling and settle on upstream facts.
+const MAX_INPUT_MEDIA_SECONDS = 3600;
+const MAX_INPUT_IMAGES = 128;
 
 // Administrator-editable model configuration. The declared shape is enforced
 // by the host before it is stored; these helpers only read the values.
@@ -133,6 +141,21 @@ const PARAMETER_DESCRIPTION = { type: "string", maxLength: 1024, description: { 
 
 const SETTINGS_SCHEMA = {
   fields: {
+    input_images_enabled: {
+      type: "boolean",
+      default: true,
+      description: { en: "Allow input images", zh: "允许输入图片" },
+    },
+    input_videos_enabled: {
+      type: "boolean",
+      default: true,
+      description: { en: "Allow input videos", zh: "允许输入视频" },
+    },
+    input_audios_enabled: {
+      type: "boolean",
+      default: true,
+      description: { en: "Allow input audio", zh: "允许输入音频" },
+    },
     families: {
       type: "array",
       description: { en: "Grouped model families", zh: "归集系列配置" },
@@ -330,6 +353,9 @@ function modelConfig(settings) {
     disabledModels: disabledModels,
     disabledDetails: disabledDetails,
     rawResolutions: rawResolutions,
+    inputImagesEnabled: source.input_images_enabled !== false,
+    inputVideosEnabled: source.input_videos_enabled !== false,
+    inputAudiosEnabled: source.input_audios_enabled !== false,
   };
 }
 
@@ -415,7 +441,15 @@ function resolveTarget(ctx, req) {
         ? named
         : requestedResolution(req || {}, offered) || defaultResolution(family);
       if (offered.indexOf(tier) < 0) throw new Error("model " + grouped + " does not offer resolution " + tier);
-      return { upstream: mapped, resolution: tier, duration: family.durations[tier], group: grouped };
+      return {
+        upstream: mapped,
+        resolution: tier,
+        duration: family.durations[tier],
+        group: grouped,
+        inputImagesEnabled: config.inputImagesEnabled,
+        inputVideosEnabled: config.inputVideosEnabled,
+        inputAudiosEnabled: config.inputAudiosEnabled,
+      };
     }
     // Only an offered tier can be submitted, so a disabled tier never reaches
     // billing even when a client guesses its name.
@@ -429,7 +463,15 @@ function resolveTarget(ctx, req) {
     if (!upstream) {
       throw new Error("model " + grouped + " does not offer resolution " + tier + "; use one of " + offered.join(", "));
     }
-    return { upstream: upstream, resolution: tier, duration: family.durations[tier], group: grouped };
+    return {
+      upstream: upstream,
+      resolution: tier,
+      duration: family.durations[tier],
+      group: grouped,
+      inputImagesEnabled: config.inputImagesEnabled,
+      inputVideosEnabled: config.inputVideosEnabled,
+      inputAudiosEnabled: config.inputAudiosEnabled,
+    };
   }
   const addition = config.additions[foldedModel(origin)] || config.additions[foldedModel(mapped)];
   if (addition) {
@@ -440,7 +482,15 @@ function resolveTarget(ctx, req) {
     if (requested && fixed && requested !== fixed) {
       throw new Error("model " + addition.name + " is fixed to " + fixed + " and does not accept resolution " + requested);
     }
-    return { upstream: addition.upstream, duration: addition.duration, resolution: fixed || requested || "", group: "" };
+    return {
+      upstream: addition.upstream,
+      duration: addition.duration,
+      resolution: fixed || requested || "",
+      group: "",
+      inputImagesEnabled: config.inputImagesEnabled,
+      inputVideosEnabled: config.inputVideosEnabled,
+      inputAudiosEnabled: config.inputAudiosEnabled,
+    };
   }
   if (config.disabledModels[foldedModel(origin)] || config.disabledModels[foldedModel(mapped)]) {
     throw new Error("model " + origin + " is disabled by the administrator");
@@ -450,7 +500,14 @@ function resolveTarget(ctx, req) {
   if (requested && fixed && requested !== fixed) {
     throw new Error("model " + origin + " is fixed to " + fixed + " and does not accept resolution " + requested);
   }
-  return { upstream: mapped, resolution: fixed || requested || "", group: "" };
+  return {
+    upstream: mapped,
+    resolution: fixed || requested || "",
+    group: "",
+    inputImagesEnabled: config.inputImagesEnabled,
+    inputVideosEnabled: config.inputVideosEnabled,
+    inputAudiosEnabled: config.inputAudiosEnabled,
+  };
 }
 
 // A tier can override the series window. The label is also the public value,
@@ -509,6 +566,131 @@ function requestedSeconds(req, target) {
   return seconds;
 }
 
+function finiteNonNegative(value, maximum) {
+  if (value === undefined || value === null || trimmed(value) === "") return undefined;
+  const number = Number(value);
+  if (!Number.isFinite(number) || number < 0 || number > maximum) return undefined;
+  return number;
+}
+
+function countInputImages(req, files) {
+  const images = [];
+  for (const value of [req.enabled_images, req.images, req.image]) {
+    if (typeof value === "string" && trimmed(value)) images.push(trimmed(value));
+    else if (Array.isArray(value)) {
+      for (const item of value) {
+        if (typeof item === "string" && trimmed(item)) images.push(trimmed(item));
+        else if (item && typeof item === "object") {
+          if (item.__fileRef || trimmed(item.url) || trimmed(item.image_url) || trimmed(item.file_id)) images.push("payload");
+        }
+      }
+    }
+  }
+  if (trimmed(req.input_reference)) images.push(trimmed(req.input_reference));
+  if (!images.length && files.some(function (file) { return file.field === "input_reference"; })) images.push("request_file:input_reference");
+  // Empty strings are valid uploaded file placeholders in the test fixture
+  // used by the plugin tests; a non-empty value counts as one payload.
+  return Math.min(images.filter(function (image) { return image !== ""; }).length, MAX_INPUT_IMAGES);
+}
+
+function inputMediaCount(value) {
+  if (typeof value === "string") return trimmed(value) ? 1 : 0;
+  if (!Array.isArray(value)) return 0;
+  return value.filter(function (item) { return typeof item === "string" ? trimmed(item) : Boolean(item && (item.url || item.__fileRef || item.file_id)); }).length;
+}
+
+function hasInputImages(req, files) {
+  if (countInputImages(req, files || []) > 0) return true;
+  const metadata = isPlainObject(req.metadata) ? req.metadata : {};
+  const input = isPlainObject(metadata.input) ? metadata.input : {};
+  return Boolean(trimmed(input.img_url) || trimmed(input.image_url)) || inputMediaCount(input.images) > 0 ||
+    [req.media, input.media].some(function (media) {
+      return Array.isArray(media) && media.some(function (item) {
+        return item && ["first_frame", "last_frame", "reference_image"].indexOf(item.type) >= 0 && trimmed(item.url);
+      });
+    });
+}
+
+function hasInputVideos(req) {
+  const metadata = isPlainObject(req.metadata) ? req.metadata : {};
+  const input = isPlainObject(metadata.input) ? metadata.input : {};
+  return [req.video, req.videos, req.video_url, req.videos_url, input.video, input.videos, input.video_url, input.videos_url, metadata.reference_video]
+    .some(function (value) {
+      return (typeof value === "string" && trimmed(value)) || (Array.isArray(value) && value.some(function (item) { return trimmed(item); }));
+    }) || [req.media, input.media].some(function (media) {
+      return Array.isArray(media) && media.some(function (item) {
+        return item && ["first_clip", "reference_video"].indexOf(item.type) >= 0 && trimmed(item.url);
+      });
+    });
+}
+
+function hasInputAudios(req) {
+  const metadata = isPlainObject(req.metadata) ? req.metadata : {};
+  const input = isPlainObject(metadata.input) ? metadata.input : {};
+  return [req.audio, req.audios, req.audio_url, req.audios_url, input.audio, input.audios, input.audio_url, input.audios_url, metadata.reference_audio]
+    .some(function (value) {
+      return (typeof value === "string" && trimmed(value)) || (Array.isArray(value) && value.some(function (item) { return trimmed(item); }));
+    }) || [req.media, input.media].some(function (media) {
+      return Array.isArray(media) && media.some(function (item) {
+        return item && ["driving_audio", "reference_audio"].indexOf(item.type) >= 0 && trimmed(item.url);
+      });
+    });
+}
+
+function validateInputMedia(config, req, files) {
+  if (!config.inputImagesEnabled && hasInputImages(req, files)) throw new Error("input images are disabled for this model");
+  if (!config.inputVideosEnabled && hasInputVideos(req)) throw new Error("input videos are disabled for this model");
+  if (!config.inputAudiosEnabled && hasInputAudios(req)) throw new Error("input audio is disabled for this model");
+}
+
+// Input media URLs are accepted by meaicc as JSON fields or metadata entries.
+// The request has no duration for video/audio, so submit reserves the bounded
+// maximum and completion replaces it when the upstream reports actual usage.
+function inputMediaUsage(req, files) {
+  const metadata = isPlainObject(req.metadata) ? req.metadata : {};
+  const input = isPlainObject(metadata.input) ? metadata.input : {};
+  const baseInputImages = countInputImages(req, files || []);
+  const nestedImages = inputMediaCount(input.images);
+  const inputImages = baseInputImages + nestedImages + (trimmed(input.img_url) && !req.input_reference ? 1 : 0) + (trimmed(input.image_url) && !req.input_reference ? 1 : 0);
+  const inputVideos = [req.video, req.videos, req.video_url, req.videos_url, input.video, input.videos, input.video_url, input.videos_url, metadata.reference_video]
+    .reduce(function (count, value) {
+      if (typeof value === "string" && trimmed(value)) return count + 1;
+      if (Array.isArray(value)) return count + value.filter(function (item) { return trimmed(item); }).length;
+      return count;
+    }, 0);
+  const inputAudios = [req.audio, req.audios, req.audio_url, req.audios_url, input.audio, input.audios, input.audio_url, input.audios_url, metadata.reference_audio]
+    .reduce(function (count, value) {
+      if (typeof value === "string" && trimmed(value)) return count + 1;
+      if (Array.isArray(value)) return count + value.filter(function (item) { return trimmed(item); }).length;
+      return count;
+    }, 0);
+  const media = Array.isArray(input.media) ? input.media : [];
+  const quickMedia = Array.isArray(req.media) ? req.media : [];
+  const mediaImages = media.filter(function (item) {
+    return item && ["first_frame", "last_frame", "reference_image"].indexOf(item.type) >= 0 && trimmed(item.url);
+  }).length;
+  const mediaVideos = media.filter(function (item) {
+    return item && ["first_clip", "reference_video"].indexOf(item.type) >= 0 && trimmed(item.url);
+  }).length;
+  const mediaAudios = media.filter(function (item) {
+    return item && ["driving_audio", "reference_audio"].indexOf(item.type) >= 0 && trimmed(item.url);
+  }).length;
+  const quickImages = quickMedia.filter(function (item) {
+    return item && ["first_frame", "last_frame", "reference_image"].indexOf(item.type) >= 0 && trimmed(item.url);
+  }).length;
+  const quickVideos = quickMedia.filter(function (item) {
+    return item && ["first_clip", "reference_video"].indexOf(item.type) >= 0 && trimmed(item.url);
+  }).length;
+  const quickAudios = quickMedia.filter(function (item) {
+    return item && ["driving_audio", "reference_audio"].indexOf(item.type) >= 0 && trimmed(item.url);
+  }).length;
+  return {
+    input_images: Math.min(inputImages + mediaImages + quickImages, MAX_INPUT_IMAGES),
+    input_video_seconds: inputVideos + mediaVideos + quickVideos ? MAX_INPUT_MEDIA_SECONDS : 0,
+    input_audio_seconds: inputAudios + mediaAudios + quickAudios ? MAX_INPUT_MEDIA_SECONDS : 0,
+  };
+}
+
 function usageSchemaFor(tiers) {
   const labels = {};
   for (const tier of tiers) labels[tier] = TIER_LABELS[tier] || { en: tier, zh: tier };
@@ -522,6 +704,22 @@ function usageSchemaFor(tiers) {
       enum: tiers,
       enumLabels: labels,
       description: { en: "Output video resolution", zh: "输出视频分辨率" },
+    },
+    input_images: {
+      type: "number",
+      unit: "count",
+      unitLabel: { en: "image", zh: "张", "zh-TW": "張" },
+      description: { en: "Input image unit price", zh: "输入图片单价" },
+    },
+    input_video_seconds: {
+      type: "number",
+      unit: "second",
+      description: { en: "Input video unit price", zh: "输入视频单价" },
+    },
+    input_audio_seconds: {
+      type: "number",
+      unit: "second",
+      description: { en: "Input audio unit price", zh: "输入音频单价" },
     },
   };
 }
@@ -558,6 +756,21 @@ function requestSchemaForFamily(family, tiers) {
       type: "string",
       description: { en: "First frame image URL", zh: "首帧图片地址" },
     },
+    {
+      name: "images",
+      type: "array",
+      description: { en: "Reference image URLs", zh: "参考图片地址" },
+    },
+    {
+      name: "videos",
+      type: "array",
+      description: { en: "Reference video URLs", zh: "参考视频地址" },
+    },
+    {
+      name: "audios",
+      type: "array",
+      description: { en: "Reference audio URLs", zh: "参考音频地址" },
+    },
   ];
 }
 
@@ -584,7 +797,7 @@ export function applySettings(settings) {
     const examples = [];
     for (const tier of tiers) {
       const seconds = family.durations[tier].defaultSeconds;
-      examples.push({ label: tier + " · " + seconds + "s", facts: { seconds: seconds, resolution: tier } });
+      examples.push({ label: tier + " · " + seconds + "s", facts: { seconds: seconds, resolution: tier, input_images: 0, input_video_seconds: 0, input_audio_seconds: 0 } });
     }
     published[model.toLowerCase()] = true;
     models.push(model);
@@ -637,8 +850,8 @@ export const meta = {
   upstreams: ["new_api"],
   usageSchema: usageSchemaFor(TIERS),
   usageExamples: [
-    { label: "Seedance 2.5 · 720p · 5s", facts: { seconds: 5, resolution: "720p" } },
-    { label: "Seedance 2.0 · 480p · 10s", facts: { seconds: 10, resolution: "480p" } },
+    { label: "Seedance 2.5 · 720p · 5s", facts: { seconds: 5, resolution: "720p", input_images: 0, input_video_seconds: 0, input_audio_seconds: 0 } },
+    { label: "Seedance 2.0 · 480p · 10s", facts: { seconds: 10, resolution: "480p", input_images: 0, input_video_seconds: 0, input_audio_seconds: 0 } },
   ],
   settings: SETTINGS_SCHEMA,
   noConstantCharge: true,
@@ -696,6 +909,7 @@ export function buildSubmitRequest(ctx) {
   const req = ctx.requestBody || {};
   if (!trimmed(req.prompt)) throw new Error("field prompt is required");
   const target = resolveTarget(ctx, req);
+  validateInputMedia(target, req, ctx.files || []);
   const seconds = requestedSeconds(req, target);
   const values = {};
   for (const key of Object.keys(req)) {
@@ -748,9 +962,16 @@ export function parseSubmitResponse(ctx, resp) {
 }
 
 export function extractUsage(ctx) {
+  if (ctx.usagePurpose === "billing_ratios") {
+    const body = ctx.requestBody || {};
+    const target = resolveTarget(ctx, body);
+    validateInputMedia(target, body, ctx.files || []);
+    return { seconds: requestedSeconds(body, target) };
+  }
   const req = ctx.requestBody || {};
   const target = resolveTarget(ctx, req);
-  const facts = { seconds: requestedSeconds(req, target) };
+  validateInputMedia(target, req, ctx.files || []);
+  const facts = Object.assign({ seconds: requestedSeconds(req, target) }, inputMediaUsage(req, ctx.files || []));
   if (target.resolution) facts.resolution = target.resolution;
   return facts;
 }
@@ -780,10 +1001,18 @@ function completionTiers(config, models) {
 
 export function extractUsageOnComplete(task, taskResult, body) {
   const source = isPlainObject(body) ? body : {};
+  const usage = isPlainObject(source.usage) ? source.usage : {};
   const facts = {};
   const rawSeconds = source.seconds !== undefined && source.seconds !== null ? source.seconds : source.duration;
   const seconds = Number(rawSeconds);
   if (Number.isFinite(seconds) && seconds > 0) facts.seconds = Math.min(seconds, MAX_SECONDS);
+  const inputImages = usage.input_image_count !== undefined ? usage.input_image_count : usage.input_images;
+  const completedInputImages = finiteNonNegative(inputImages, MAX_INPUT_IMAGES);
+  if (completedInputImages !== undefined && Number.isInteger(completedInputImages)) facts.input_images = completedInputImages;
+  const inputVideoSeconds = finiteNonNegative(usage.input_video_seconds, MAX_INPUT_MEDIA_SECONDS);
+  if (inputVideoSeconds !== undefined) facts.input_video_seconds = inputVideoSeconds;
+  const inputAudioSeconds = finiteNonNegative(usage.input_audio_seconds, MAX_INPUT_MEDIA_SECONDS);
+  if (inputAudioSeconds !== undefined) facts.input_audio_seconds = inputAudioSeconds;
   // Completion facts settle the charge, so they must use the same resolution
   // table the submission was priced with.
   const properties = isPlainObject(task && task.properties) ? task.properties : {};
@@ -859,13 +1088,26 @@ export const protocols = {
       for (const image of [req.image, req.input_reference].concat(req.images || [], input.images)) {
         if (trimmed(image) && images.indexOf(trimmed(image)) < 0) images.push(trimmed(image));
       }
+      const videos = [];
+      for (const video of [req.video, req.video_url].concat(Array.isArray(req.videos) ? req.videos : [])) {
+        if (trimmed(video) && videos.indexOf(trimmed(video)) < 0) videos.push(trimmed(video));
+      }
+      const audios = [];
+      for (const audio of [req.audio, req.audio_url].concat(Array.isArray(req.audios) ? req.audios : [])) {
+        if (trimmed(audio) && audios.indexOf(trimmed(audio)) < 0) audios.push(trimmed(audio));
+      }
       const requestBody = { model: model, prompt: prompt };
       if (images.length) requestBody.input_reference = images[0];
+      if (images.length) requestBody.images = images;
+      if (videos.length) requestBody.videos = videos;
+      if (audios.length) requestBody.audios = audios;
       if (Object.prototype.hasOwnProperty.call(req, "seconds")) requestBody.seconds = req.seconds;
       else if (Object.prototype.hasOwnProperty.call(req, "duration")) requestBody.seconds = req.duration;
       if (Object.prototype.hasOwnProperty.call(req, "resolution")) requestBody.resolution = req.resolution;
       if (Object.prototype.hasOwnProperty.call(req, "size")) requestBody.size = req.size;
       if (Object.prototype.hasOwnProperty.call(req, "metadata")) requestBody.metadata = req.metadata;
+      const target = resolveTarget({ model: model, upstreamModel: model, settings: ctx.settings }, requestBody);
+      validateInputMedia(target, requestBody, []);
       return {
         kind: "submit",
         model: model,
@@ -942,10 +1184,12 @@ protocols.openai_video = {
       const seconds = req.seconds === undefined ? req.duration : req.seconds;
       if (seconds !== undefined && (!Number.isFinite(Number(seconds)) || Number(seconds) <= 0 || Number(seconds) > MAX_SECONDS))
         throw new Error("seconds must be between 1 and " + MAX_SECONDS);
+      const target = resolveTarget({ model: ctx.model, upstreamModel: ctx.upstreamModel, settings: ctx.settings }, req);
+      validateInputMedia(target, req, []);
       return {
         kind: "submit",
         model: ctx.model,
-        action: req.input_reference || req.image ? "image_to_video" : "text_to_video",
+        action: req.input_reference || req.image || req.images ? "image_to_video" : "text_to_video",
         requestBody: Object.assign({}, req, { model: ctx.model }),
       };
     }
@@ -959,12 +1203,21 @@ protocols.openai_video = {
     for (const name of Object.keys(fields)) {
       req[name] = first(name);
     }
+    if (req.images !== undefined) {
+      try {
+        req.images = JSON.parse(req.images);
+      } catch (e) {
+        throw new Error("images must be a JSON array string");
+      }
+      if (!Array.isArray(req.images)) throw new Error("images must be a JSON array string");
+    }
     let hasInputReferenceFile = false;
     for (const file of ctx.body.files || []) {
       if (file.field !== "input_reference") throw new Error("unexpected file field: " + file.field);
       if (hasInputReferenceFile) throw new Error("input_reference must be provided once");
       hasInputReferenceFile = true;
     }
+    if (hasInputReferenceFile && req.input_reference === undefined) req.input_reference = "request_file:input_reference";
     if (req.metadata !== undefined) {
       let parsed;
       try {
@@ -975,6 +1228,8 @@ protocols.openai_video = {
       if (!isPlainObject(parsed)) throw new Error("metadata must be a JSON object string");
       req.metadata = parsed;
     }
+    const target = resolveTarget({ model: ctx.model, upstreamModel: ctx.model, settings: ctx.settings }, req);
+    validateInputMedia(target, req, ctx.body.files || []);
     if (req.seconds !== undefined) req.seconds = Number(req.seconds);
     else if (req.duration !== undefined) req.seconds = Number(req.duration);
     const seconds = req.seconds === undefined ? req.duration : req.seconds;
@@ -983,7 +1238,7 @@ protocols.openai_video = {
     return {
       kind: "submit",
       model: ctx.model,
-      action: hasInputReferenceFile || req.input_reference || req.image ? "image_to_video" : "text_to_video",
+      action: hasInputReferenceFile || req.input_reference || req.image || (Array.isArray(req.images) && req.images.length > 0) ? "image_to_video" : "text_to_video",
       requestBody: Object.assign({}, req, { model: ctx.model }),
     };
   },
