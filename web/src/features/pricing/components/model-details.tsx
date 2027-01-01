@@ -34,13 +34,13 @@ import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { CopyButton } from '@/components/copy-button'
-import { EmptyState } from '@/components/empty-state'
-import { Combobox } from '@/components/ui/combobox'
 import { StaticDataTable } from '@/components/data-table'
 import { sideDrawerContentClassName } from '@/components/drawer-layout'
+import { EmptyState } from '@/components/empty-state'
 import { GroupBadge } from '@/components/group-badge'
 import { PublicLayout } from '@/components/layout'
 import { Button } from '@/components/ui/button'
+import { Combobox } from '@/components/ui/combobox'
 import {
   Sheet,
   SheetContent,
@@ -78,6 +78,7 @@ import {
   isDynamicPricingModel,
   isUnconfiguredTaskUsageModel,
   type DynamicPriceEntry,
+  type DynamicPricingTier,
 } from '../lib/dynamic-price'
 import { parseTags } from '../lib/filters'
 import { getAvailableGroups, isTokenBasedModel } from '../lib/model-helpers'
@@ -952,17 +953,18 @@ function AutoGroupChain(props: { model: PricingModel; autoGroups: string[] }) {
 }
 
 type DynamicPriceOptions = Parameters<typeof getDynamicPriceEntries>[1]
-type DynamicPricingTier = ReturnType<typeof getDynamicPricingTiers>[number]
 type DynamicFormattedPricesByTier = Map<DynamicPricingTier, Map<string, string>>
 
 function getDynamicPriceFields(
   tiers: DynamicPricingTier[],
-  options: DynamicPriceOptions
+  options: DynamicPriceOptions,
+  chargedOnly = false
 ) {
   return [
     ...new Map(
       tiers
         .flatMap((tier) => getDynamicPriceEntries(tier, options))
+        .filter((entry) => !chargedOnly || entry.value > 0)
         .map((entry) => [entry.field, entry])
     ).values(),
   ]
@@ -970,16 +972,16 @@ function getDynamicPriceFields(
 
 function getDynamicFormattedPricesByTier(
   tiers: DynamicPricingTier[],
-  options: DynamicPriceOptions
+  options: DynamicPriceOptions,
+  chargedOnly = false
 ): DynamicFormattedPricesByTier {
   return new Map(
     tiers.map((tier) => [
       tier,
       new Map(
-        getDynamicPriceEntries(tier, options).map((entry) => [
-          entry.field,
-          entry.formatted,
-        ])
+        getDynamicPriceEntries(tier, options)
+          .filter((entry) => !chargedOnly || entry.value > 0)
+          .map((entry) => [entry.field, entry.formatted])
       ),
     ])
   )
@@ -998,6 +1000,7 @@ type GroupPricingSectionProps = {
   usdExchangeRate: number
   tokenUnit: TokenUnit
   showRechargePrice?: boolean
+  outputVideoBilling?: boolean
 }
 
 function GroupPricingSection(props: GroupPricingSectionProps) {
@@ -1024,6 +1027,7 @@ function GroupPricingSection(props: GroupPricingSectionProps) {
       <ProviderGroupPricingSection
         {...props}
         model={withPluginPricing(props.model, only)}
+        outputVideoBilling={only.plugin_key === 'meaicc'}
       />
     )
   }
@@ -1061,6 +1065,7 @@ function GroupPricingSection(props: GroupPricingSectionProps) {
               <ProviderGroupPricingSection
                 {...props}
                 model={withPluginPricing(props.model, variant)}
+                outputVideoBilling={variant.plugin_key === 'meaicc'}
                 hideTitle
               />
             ) : (
@@ -1181,27 +1186,35 @@ function ProviderGroupPricingSection(
       props.model.billing_usage_schema,
       props.model.billing_usage_examples
     )
-    const priceFields = getDynamicPriceFields(dynamicTiers, {
-      tokenUnit: props.tokenUnit,
-      showRechargePrice,
-      priceRate: props.priceRate,
-      usdExchangeRate: props.usdExchangeRate,
-      groupRatioMultiplier: 1,
-      usageSchema: props.model.billing_usage_schema,
-    })
+    const priceFields = getDynamicPriceFields(
+      dynamicTiers,
+      {
+        tokenUnit: props.tokenUnit,
+        showRechargePrice,
+        priceRate: props.priceRate,
+        usdExchangeRate: props.usdExchangeRate,
+        groupRatioMultiplier: 1,
+        usageSchema: props.model.billing_usage_schema,
+      },
+      props.outputVideoBilling
+    )
     const formattedPricesByGroup = new Map(
       availableGroups.map((group) => {
         const ratio = props.groupRatio[group] ?? 1
         return [
           group,
-          getDynamicFormattedPricesByTier(dynamicTiers, {
-            tokenUnit: props.tokenUnit,
-            showRechargePrice,
-            priceRate: props.priceRate,
-            usdExchangeRate: props.usdExchangeRate,
-            groupRatioMultiplier: ratio,
-            usageSchema: props.model.billing_usage_schema,
-          }),
+          getDynamicFormattedPricesByTier(
+            dynamicTiers,
+            {
+              tokenUnit: props.tokenUnit,
+              showRechargePrice,
+              priceRate: props.priceRate,
+              usdExchangeRate: props.usdExchangeRate,
+              groupRatioMultiplier: ratio,
+              usageSchema: props.model.billing_usage_schema,
+            },
+            props.outputVideoBilling
+          ),
         ] as const
       })
     )
@@ -1232,6 +1245,7 @@ function ProviderGroupPricingSection(
                   tableClassName='text-sm'
                   headerRowClassName='hover:bg-transparent'
                   data={dynamicTiers}
+                  tableProps={{ 'aria-label': t('Pricing by Group') }}
                   getRowKey={(tier, tierIndex) =>
                     `${group}-${tier.label}-${tierIndex}`
                   }
@@ -1270,6 +1284,31 @@ function ProviderGroupPricingSection(
                             },
                           },
                         ]),
+                    ...(props.outputVideoBilling
+                      ? [
+                          {
+                            id: 'output-billing-method',
+                            header: t('Output video billing method'),
+                            className: thClass,
+                            cellClassName: 'text-muted-foreground py-2.5',
+                            cell: (tier: DynamicPricingTier) => {
+                              if (!('unitPrices' in tier)) return '-'
+                              const taskTier = tier as ParsedTaskTier
+                              if (
+                                taskTier.constant > 0 &&
+                                taskTier.unitPrices.seconds > 0
+                              ) {
+                                return t('Per request and duration')
+                              }
+                              if (taskTier.constant > 0) return t('Per request')
+                              if (taskTier.unitPrices.seconds > 0) {
+                                return t('Per duration (seconds)')
+                              }
+                              return '-'
+                            },
+                          },
+                        ]
+                      : []),
                     ...priceFields.map((fieldEntry) => {
                       const unitLabelKey =
                         getDynamicPriceUnitLabelKey(fieldEntry)
@@ -1283,12 +1322,17 @@ function ProviderGroupPricingSection(
                           unit: tokenUnitLabel,
                         })
                       }
-                      const fieldLabel =
-                        fieldEntry.labelKind === 'schema' ? (
+                      let fieldLabel: React.ReactNode = t(fieldEntry.shortLabel)
+                      if (
+                        props.outputVideoBilling &&
+                        fieldEntry.field === 'constant'
+                      ) {
+                        fieldLabel = t('Output video unit price')
+                      } else if (fieldEntry.labelKind === 'schema') {
+                        fieldLabel = (
                           <DynamicPriceEntryLabel entry={fieldEntry} />
-                        ) : (
-                          t(fieldEntry.shortLabel)
                         )
+                      }
                       return {
                         id: fieldEntry.field,
                         header: unitLabel ? (
@@ -1496,18 +1540,57 @@ export function ModelDetailsContent(props: ModelDetailsContentProps) {
   const { t } = useTranslation()
   const [groupChoice, setGroupChoice] = useState('')
   const [channelChoice, setChannelChoice] = useState('')
-  if (!props.model.has_channel_pricing && !props.model.channel_pricing?.length) return <SelectedModelDetailsContent {...props} />
-  const groups = Object.keys(props.usableGroup).filter((group) => props.model.enable_groups.includes(group) || props.model.enable_groups.includes('all'))
-  const group = groups.includes(groupChoice) ? groupChoice : groups[0] ?? ''
-  const channels = (props.model.channel_pricing ?? []).filter((channel) => channel.enable_groups.includes(group))
+  if (
+    !props.model.has_channel_pricing &&
+    !props.model.channel_pricing?.length
+  ) {
+    return <SelectedModelDetailsContent {...props} />
+  }
+  const groups = Object.keys(props.usableGroup).filter(
+    (group) =>
+      props.model.enable_groups.includes(group) ||
+      props.model.enable_groups.includes('all')
+  )
+  const group = groups.includes(groupChoice) ? groupChoice : (groups[0] ?? '')
+  const channels = (props.model.channel_pricing ?? []).filter((channel) =>
+    channel.enable_groups.includes(group)
+  )
   const hasOther = props.model.other_channel_groups?.includes(group)
-  const selected = channels.find((channel) => String(channel.channel_id) === channelChoice)
-  const channel = selected ?? (hasOther && channelChoice === '__other__' ? undefined : channels[0])
+  const selected = channels.find(
+    (channel) => String(channel.channel_id) === channelChoice
+  )
+  const channel =
+    selected ??
+    (hasOther && channelChoice === '__other__' ? undefined : channels[0])
   let model = props.model
   if (channel) {
-    model = { ...props.model, billing_expr: channel.billing_expr, billing_mode: channel.billing_mode, billing_usage_schema: channel.billing_usage_schema, billing_usage_examples: undefined, billing_plugin_variants: undefined, request_parameters: channel.request_parameters, enable_groups: [group], group_ratio: { [group]: props.groupRatio[group] ?? 1 }, model_resolutions: channel.resolutions.map((row) => ({ ...row, plugin_key: 'meaicc', plugin_name: channel.channel_name })) }
+    model = {
+      ...props.model,
+      billing_expr: channel.billing_expr,
+      billing_mode: channel.billing_mode,
+      billing_usage_schema: channel.billing_usage_schema,
+      billing_usage_examples: undefined,
+      billing_plugin_variants: undefined,
+      request_parameters: channel.request_parameters,
+      enable_groups: [group],
+      group_ratio: { [group]: props.groupRatio[group] ?? 1 },
+      model_resolutions: channel.resolutions.map((row) => ({
+        ...row,
+        plugin_key: 'meaicc',
+        plugin_name: channel.channel_name,
+      })),
+    }
   } else if (hasOther) {
-    model = { ...props.model, enable_groups: [group], billing_plugin_variants: props.model.billing_plugin_variants?.filter((variant) => variant.plugin_key !== 'meaicc'), model_resolutions: props.model.model_resolutions?.filter((row) => row.plugin_key !== 'meaicc') }
+    model = {
+      ...props.model,
+      enable_groups: [group],
+      billing_plugin_variants: props.model.billing_plugin_variants?.filter(
+        (variant) => variant.plugin_key !== 'meaicc'
+      ),
+      model_resolutions: props.model.model_resolutions?.filter(
+        (row) => row.plugin_key !== 'meaicc'
+      ),
+    }
     const other = model.billing_plugin_variants?.[0]
     model.billing_usage_schema = other?.billing_usage_schema
     model.request_parameters = undefined
@@ -1539,17 +1622,47 @@ export function ModelDetailsContent(props: ModelDetailsContentProps) {
   }
   const selector = (
     <div className='grid gap-3 sm:grid-cols-2'>
-      <Combobox aria-label={t('Group')} value={group} options={groups.map((value) => ({ value, label: props.usableGroup[value]?.desc || value }))} onValueChange={(value) => { setGroupChoice(value ?? ''); setChannelChoice('') }} />
+      <Combobox
+        aria-label={t('Group')}
+        value={group}
+        options={groups.map((value) => ({
+          value,
+          label: props.usableGroup[value]?.desc || value,
+        }))}
+        onValueChange={(value) => {
+          setGroupChoice(value ?? '')
+          setChannelChoice('')
+        }}
+      />
       {channelControl}
     </div>
   )
   if (!channel && !hasOther) {
-    return <div className='space-y-4'>{selector}<EmptyState title={t('No available channels in this group')} /></div>
+    return (
+      <div className='space-y-4'>
+        {selector}
+        <EmptyState title={t('No available channels in this group')} />
+      </div>
+    )
   }
-  return <SelectedModelDetailsContent key={`${props.model.model_name}:${group}:${channel?.channel_id ?? 'other'}`} {...props} model={model} usableGroup={group ? { [group]: props.usableGroup[group] } : {}} selectedChannel={Boolean(channel)} groupChannelSelector={selector} />
+  return (
+    <SelectedModelDetailsContent
+      key={`${props.model.model_name}:${group}:${channel?.channel_id ?? 'other'}`}
+      {...props}
+      model={model}
+      usableGroup={group ? { [group]: props.usableGroup[group] } : {}}
+      selectedChannel={Boolean(channel)}
+      groupChannelSelector={selector}
+    />
+  )
 }
 
-function SelectedModelDetailsContent(props: ModelDetailsContentProps & { selectedChannel?: boolean; groupChannelSelector?: React.ReactNode }) {
+function SelectedModelDetailsContent(
+  props: ModelDetailsContentProps & {
+    selectedChannel?: boolean
+    groupChannelSelector?: React.ReactNode
+  }
+) {
   const { t } = useTranslation()
   const showRechargePrice = props.showRechargePrice ?? false
 
@@ -1624,6 +1737,12 @@ function SelectedModelDetailsContent(props: ModelDetailsContentProps & { selecte
               usdExchangeRate={props.usdExchangeRate}
               tokenUnit={props.tokenUnit}
               showRechargePrice={showRechargePrice}
+              outputVideoBilling={
+                props.selectedChannel ||
+                props.model.model_resolutions?.some(
+                  (row) => row.plugin_key === 'meaicc'
+                )
+              }
             />
           </section>
 

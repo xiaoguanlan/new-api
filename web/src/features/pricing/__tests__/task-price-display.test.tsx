@@ -100,9 +100,151 @@ const model: PricingModel = {
 }
 const clients: QueryClient[] = []
 
+it.each([
+  {
+    name: 'request',
+    expression: '1',
+    headers: ['Output video unit price / request'],
+    method: 'Per request',
+  },
+  {
+    name: 'duration',
+    expression: 'u("seconds") * 0.2',
+    headers: ['Video generation unit price / s'],
+    method: 'Per duration (seconds)',
+  },
+  {
+    name: 'combined',
+    expression: '1 + u("seconds") * 0.2',
+    headers: [
+      'Video generation unit price / s',
+      'Output video unit price / request',
+    ],
+    method: 'Per request and duration',
+  },
+  { name: 'free', expression: '0', headers: [], method: '-' },
+  {
+    name: 'charged input audio',
+    expression: '1',
+    inputAudioPrice: 0.3,
+    headers: [
+      'Input audio unit price / s',
+      'Output video unit price / request',
+    ],
+    method: 'Per request',
+  },
+  {
+    name: 'mixed resolutions',
+    expression: '1',
+    expression720: 'u("seconds") * 0.2',
+    headers: [
+      'Output video unit price / request',
+      'Video generation unit price / s',
+    ],
+    method: 'Per request',
+    method720: 'Per duration (seconds)',
+  },
+])(
+  'shows only charged meaicc columns for $name output pricing',
+  ({
+    expression,
+    expression720,
+    inputAudioPrice,
+    headers,
+    method,
+    method720,
+  }) => {
+    vi.spyOn(api, 'get').mockResolvedValue({ data: { data: { groups: [] } } })
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    clients.push(client)
+    const schema: BillingUsageSchema = {
+      resolution: { enum: ['480p', '720p'] },
+      seconds: {
+        type: 'number',
+        unit: 'second',
+        description: 'Video generation unit price',
+      },
+      input_audio_seconds: {
+        type: 'number',
+        unit: 'second',
+        description: 'Input audio unit price',
+      },
+      input_image_count: {
+        type: 'number',
+        unit: 'count',
+        description: 'Input image unit price',
+      },
+    }
+    const inputPrices = ` + u("input_audio_seconds") * ${inputAudioPrice ?? 0} + u("input_image_count") * 0`
+    const channelModel: PricingModel = {
+      ...model,
+      has_channel_pricing: true,
+      channel_pricing: [
+        {
+          channel_id: 1,
+          channel_name: 'Meaicc',
+          enable_groups: ['default'],
+          billing_mode: 'tiered_expr',
+          billing_expr: `u("resolution") == "480p" ? tier("480p", ${expression}${inputPrices}) : tier("720p", ${expression720 ?? expression}${inputPrices})`,
+          billing_usage_schema: schema,
+          resolutions: [],
+        },
+      ],
+    }
+    render(
+      <QueryClientProvider client={client}>
+        <ModelDetailsContent
+          model={channelModel}
+          groupRatio={{ default: 2 }}
+          usableGroup={{ default: { desc: '', ratio: 2 } }}
+          endpointMap={{}}
+          autoGroups={[]}
+          priceRate={1}
+          usdExchangeRate={1}
+          tokenUnit='M'
+        />
+      </QueryClientProvider>
+    )
+    const [table] = screen
+      .getAllByRole('table')
+      .filter((candidate) =>
+        within(candidate).queryByRole('columnheader', {
+          name: 'Applicable conditions',
+        })
+      )
+    expect(
+      within(table)
+        .getAllByRole('columnheader')
+        .map((header) => header.textContent)
+    ).toEqual([
+      'Applicable conditions',
+      'Output video billing method',
+      ...headers,
+    ])
+    expect(
+      within(table)
+        .getAllByRole('row')
+        .slice(1)
+        .map((row) => within(row).getAllByRole('cell')[1].textContent)
+    ).toEqual([method, method720 ?? method])
+    expect(within(table).queryByText('$0')).not.toBeInTheDocument()
+    if (expression === '1') {
+      expect(within(table).getAllByText('$2')).toHaveLength(
+        expression720 ? 1 : 2
+      )
+    }
+  }
+)
+
 it('switches meaicc channel capabilities and prices with the selected group without retaining stale parameters', async () => {
-  vi.spyOn(api, 'get').mockResolvedValue({ data: { success: true, data: { groups: [] } } })
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  vi.spyOn(api, 'get').mockResolvedValue({
+    data: { success: true, data: { groups: [] } },
+  })
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
   clients.push(client)
   const channelModel: PricingModel = {
     ...model,
@@ -111,11 +253,63 @@ it('switches meaicc channel capabilities and prices with the selected group with
     has_channel_pricing: true,
     enable_groups: ['default', 'vip', 'empty', 'free'],
     channel_pricing: [
-      { channel_id: 1, channel_name: 'Standard channel', enable_groups: ['default', 'free'], billing_mode: 'tiered_expr', billing_expr: 'tier("base", 0.5 + u("seconds") * 0.1)', billing_usage_schema: { seconds: { type: 'number', unit: 'second' } }, resolutions: [{ resolution: '720p', duration: '5-10s', description: 'Standard parameters', enabled: true, reference_media: { image: { enabled: false } } }], request_parameters: [{ name: 'standard_only', type: 'string' }] },
-      { channel_id: 2, channel_name: 'Premium channel', enable_groups: ['vip'], billing_mode: 'tiered_expr', billing_expr: 'tier("base", 2)', billing_usage_schema: { seconds: { type: 'number', unit: 'second' } }, resolutions: [{ resolution: '1080p', duration: '10-30s', description: 'Premium parameters', enabled: true, reference_media: { image: { enabled: true, maxCount: 3 } } }], request_parameters: [{ name: 'premium_only', type: 'string' }] },
+      {
+        channel_id: 1,
+        channel_name: 'Standard channel',
+        enable_groups: ['default', 'free'],
+        billing_mode: 'tiered_expr',
+        billing_expr: 'tier("base", 0.5 + u("seconds") * 0.1)',
+        billing_usage_schema: { seconds: { type: 'number', unit: 'second' } },
+        resolutions: [
+          {
+            resolution: '720p',
+            duration: '5-10s',
+            description: 'Standard parameters',
+            enabled: true,
+            reference_media: { image: { enabled: false } },
+          },
+        ],
+        request_parameters: [{ name: 'standard_only', type: 'string' }],
+      },
+      {
+        channel_id: 2,
+        channel_name: 'Premium channel',
+        enable_groups: ['vip'],
+        billing_mode: 'tiered_expr',
+        billing_expr: 'tier("base", 2)',
+        billing_usage_schema: { seconds: { type: 'number', unit: 'second' } },
+        resolutions: [
+          {
+            resolution: '1080p',
+            duration: '10-30s',
+            description: 'Premium parameters',
+            enabled: true,
+            reference_media: { image: { enabled: true, maxCount: 3 } },
+          },
+        ],
+        request_parameters: [{ name: 'premium_only', type: 'string' }],
+      },
     ],
   }
-  render(<QueryClientProvider client={client}><ModelDetailsContent model={channelModel} groupRatio={{ default: 2, vip: 3, empty: 1, free: 0 }} usableGroup={{ default: { desc: 'Standard group', ratio: 2 }, vip: { desc: 'Premium group', ratio: 3 }, empty: { desc: 'Empty group', ratio: 1 }, free: { desc: 'Free group', ratio: 0 } }} endpointMap={{}} autoGroups={[]} priceRate={1} usdExchangeRate={1} tokenUnit='M' /></QueryClientProvider>)
+  render(
+    <QueryClientProvider client={client}>
+      <ModelDetailsContent
+        model={channelModel}
+        groupRatio={{ default: 2, vip: 3, empty: 1, free: 0 }}
+        usableGroup={{
+          default: { desc: 'Standard group', ratio: 2 },
+          vip: { desc: 'Premium group', ratio: 3 },
+          empty: { desc: 'Empty group', ratio: 1 },
+          free: { desc: 'Free group', ratio: 0 },
+        }}
+        endpointMap={{}}
+        autoGroups={[]}
+        priceRate={1}
+        usdExchangeRate={1}
+        tokenUnit='M'
+      />
+    </QueryClientProvider>
+  )
   const description = screen.getByText('Channel model description')
   const groupSelect = screen.getByRole('combobox', { name: 'Group' })
   expect(
@@ -123,8 +317,9 @@ it('switches meaicc channel capabilities and prices with the selected group with
       Node.DOCUMENT_POSITION_FOLLOWING
   ).toBeTruthy()
   expect(
-    groupSelect.compareDocumentPosition(screen.getByRole('tab', { name: 'Overview' })) &
-      Node.DOCUMENT_POSITION_FOLLOWING
+    groupSelect.compareDocumentPosition(
+      screen.getByRole('tab', { name: 'Overview' })
+    ) & Node.DOCUMENT_POSITION_FOLLOWING
   ).toBeTruthy()
   expect(screen.getByText('Standard parameters')).toBeVisible()
   expect(screen.queryByText('Premium parameters')).not.toBeInTheDocument()
