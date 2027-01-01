@@ -107,6 +107,7 @@ it('switches meaicc channel capabilities and prices with the selected group with
   const channelModel: PricingModel = {
     ...model,
     model_name: 'channel-video',
+    description: 'Channel model description',
     has_channel_pricing: true,
     enable_groups: ['default', 'vip', 'empty', 'free'],
     channel_pricing: [
@@ -115,6 +116,16 @@ it('switches meaicc channel capabilities and prices with the selected group with
     ],
   }
   render(<QueryClientProvider client={client}><ModelDetailsContent model={channelModel} groupRatio={{ default: 2, vip: 3, empty: 1, free: 0 }} usableGroup={{ default: { desc: 'Standard group', ratio: 2 }, vip: { desc: 'Premium group', ratio: 3 }, empty: { desc: 'Empty group', ratio: 1 }, free: { desc: 'Free group', ratio: 0 } }} endpointMap={{}} autoGroups={[]} priceRate={1} usdExchangeRate={1} tokenUnit='M' /></QueryClientProvider>)
+  const description = screen.getByText('Channel model description')
+  const groupSelect = screen.getByRole('combobox', { name: 'Group' })
+  expect(
+    description.compareDocumentPosition(groupSelect) &
+      Node.DOCUMENT_POSITION_FOLLOWING
+  ).toBeTruthy()
+  expect(
+    groupSelect.compareDocumentPosition(screen.getByRole('tab', { name: 'Overview' })) &
+      Node.DOCUMENT_POSITION_FOLLOWING
+  ).toBeTruthy()
   expect(screen.getByText('Standard parameters')).toBeVisible()
   expect(screen.queryByText('Premium parameters')).not.toBeInTheDocument()
   expect(screen.getAllByText('$1').length).toBeGreaterThan(0)

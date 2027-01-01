@@ -124,6 +124,7 @@ function renderPanel(view: TaskPluginSettingsView) {
 }
 
 afterEach(() => {
+  vi.mocked(getChannels).mockReset().mockResolvedValue({ success: true })
   settingsApi.getTaskPluginSettings.mockReset()
   settingsApi.updateTaskPluginSettings.mockReset()
   settingsApi.fetchTaskPluginUpstreamModels.mockReset()
@@ -293,7 +294,7 @@ describe('TaskPluginSettingsPanel', () => {
   })
 
   test('one click configures every fetched upstream model and saves it', async () => {
-    vi.mocked(getChannels).mockResolvedValueOnce({
+    vi.mocked(getChannels).mockResolvedValue({
       success: true,
       data: {
         items: [
@@ -345,9 +346,10 @@ describe('TaskPluginSettingsPanel', () => {
   test('saving a model configuration invalidates the overview model query', async () => {
     vi.mocked(updateTaskPluginSettings).mockResolvedValue(makeView())
     const queryClient = renderPanel(makeView())
-    queryClient.setQueryData(['dashboard', 'overview', 'user-models'], [
-      'old-model',
-    ])
+    queryClient.setQueryData(
+      ['dashboard', 'overview', 'user-models'],
+      ['old-model']
+    )
     queryClient.setQueryData(['task-plugin-options'], [{ key: 'meaicc' }])
     const user = userEvent.setup()
 
@@ -388,12 +390,13 @@ test('parameter instructions for a disabled resolution remain editable and are s
           ]),
         }),
       ]),
-    })
+    }),
+    undefined
   )
 })
 
 test('searching and selecting an upstream model fills its resolution and instructions', async () => {
-  vi.mocked(getChannels).mockResolvedValueOnce({
+  vi.mocked(getChannels).mockResolvedValue({
     success: true,
     data: {
       items: [
@@ -450,7 +453,7 @@ test('searching and selecting an upstream model fills its resolution and instruc
 })
 
 test('saved channel catalog is searchable before fetching and updates require confirmation', async () => {
-  vi.mocked(getChannels).mockResolvedValueOnce({
+  vi.mocked(getChannels).mockResolvedValue({
     success: true,
     data: {
       items: [
@@ -516,7 +519,8 @@ test('saved channel catalog is searchable before fetching and updates require co
           ]),
         }),
       ],
-    })
+    }),
+    undefined
   )
 })
 
@@ -566,7 +570,7 @@ test('a tier rejects an incompatible default and bulk updates respect channel an
 })
 
 test('conflicting upstream resolution information requires manual confirmation', async () => {
-  vi.mocked(getChannels).mockResolvedValueOnce({
+  vi.mocked(getChannels).mockResolvedValue({
     success: true,
     data: {
       items: [

@@ -22,7 +22,185 @@ import i18next from 'i18next'
 import { useState } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 
+import {
+  evaluateTaskVisualConfig,
+  tryParseTaskVisualConfig,
+} from '@/features/pricing/lib/task-expr'
+import type { BillingUsageSchema } from '@/features/pricing/types'
+import zh from '@/i18n/locales/zh.json'
+
 import { TaskUsagePricingEditor } from '../task-usage-pricing-editor'
+
+const videoSchema: BillingUsageSchema = {
+  resolution: {
+    enum: ['720p', '1080p'],
+    description: { en: 'Output resolution', zh: '输出分辨率' },
+  },
+  seconds: {
+    type: 'number',
+    unit: 'second',
+    description: { en: 'Video generation unit price', zh: '视频生成单价' },
+  },
+  input_images: {
+    type: 'number',
+    unit: 'count',
+    description: { en: 'Input image unit price', zh: '输入图片单价' },
+  },
+}
+
+function VideoPricingDraft(props: {
+  expression: string
+  onChange: (next: string) => void
+}) {
+  const [expression, setExpression] = useState(props.expression)
+  return (
+    <TaskUsagePricingEditor
+      outputVideoBilling
+      billingExpr={expression}
+      requestRuleExpr=''
+      usageSchema={videoSchema}
+      onBillingExprChange={(next) => {
+        setExpression(next)
+        props.onChange(next)
+      }}
+      onRequestRuleExprChange={vi.fn()}
+    />
+  )
+}
+
+it('selects Chinese per-request video pricing per resolution and preserves input material charges', async () => {
+  i18next.addResourceBundle(
+    'zhCN',
+    'translation',
+    Object.fromEntries(
+      [
+        'Bill per request',
+        'Per duration (seconds)',
+        'Output video billing method',
+        'Output video unit price',
+      ].map((key) => [key, zh.translation[key as keyof typeof zh.translation]])
+    )
+  )
+  await act(() => i18next.changeLanguage('zhCN'))
+  const onChange = vi.fn()
+  render(
+    <VideoPricingDraft
+      expression='tier("base", u("seconds") * 0.4 + u("input_images") * 0.1)'
+      onChange={onChange}
+    />
+  )
+  const user = userEvent.setup()
+  const mode = screen.getByRole('combobox', {
+    name: '输出视频计费方式: 输出分辨率: 720p',
+  })
+  await user.click(mode)
+  await user.click(screen.getByRole('option', { name: '按次计费' }))
+  const price = screen.getByRole('textbox', {
+    name: '输出视频单价: 输出分辨率: 720p',
+  })
+  await user.clear(price)
+  await user.type(price, '2')
+  await user.keyboard('{Enter}')
+  expect(
+    screen.getByRole('textbox', { name: '输出视频单价: 输出分辨率: 1080p' })
+  ).toHaveFocus()
+  const config = tryParseTaskVisualConfig(
+    onChange.mock.lastCall?.[0],
+    videoSchema
+  )
+  if (!config) throw new Error('Expected a valid video pricing expression')
+  for (const seconds of [5, 10]) {
+    expect(
+      evaluateTaskVisualConfig(
+        config,
+        { resolution: '720p', seconds, input_images: 3 },
+        videoSchema
+      )?.total
+    ).toBeCloseTo(2.3)
+  }
+  expect(
+    evaluateTaskVisualConfig(
+      config,
+      { resolution: '1080p', seconds: 10, input_images: 3 },
+      videoSchema
+    )?.total
+  ).toBeCloseTo(4.3)
+  expect(
+    screen.getByRole('combobox', {
+      name: '输出视频计费方式: 输出分辨率: 1080p',
+    })
+  ).toHaveValue('按时长计费（秒）')
+
+  await user.click(mode)
+  await user.click(screen.getByRole('option', { name: '按时长计费（秒）' }))
+  const metered = tryParseTaskVisualConfig(
+    onChange.mock.lastCall?.[0],
+    videoSchema
+  )
+  if (!metered) throw new Error('Expected a valid duration pricing expression')
+  expect(
+    evaluateTaskVisualConfig(
+      metered,
+      { resolution: '720p', seconds: 5, input_images: 3 },
+      videoSchema
+    )?.total
+  ).toBeCloseTo(10.3)
+})
+
+it('restores saved per-request and combined video prices without changing the expression on open', async () => {
+  const onChange = vi.fn()
+  render(
+    <VideoPricingDraft
+      expression='u("resolution") == "720p" ? tier("720p", 2 + u("seconds") * 0 + u("input_images") * 0.1) : tier("1080p", 1 + u("seconds") * 0.4 + u("input_images") * 0.1)'
+      onChange={onChange}
+    />
+  )
+  expect(
+    screen.getByRole('combobox', {
+      name: 'Output video billing method: Output resolution: 720p',
+    })
+  ).toHaveValue('Bill per request')
+  expect(
+    screen.getByRole('combobox', {
+      name: 'Output video billing method: Output resolution: 1080p',
+    })
+  ).toHaveValue('Per request and duration')
+  expect(
+    screen.getByRole('textbox', {
+      name: 'Output video unit price: Output resolution: 720p',
+    })
+  ).toHaveValue('2')
+  expect(onChange).not.toHaveBeenCalled()
+})
+
+it('disables both the output billing selector and price for a hidden resolution', () => {
+  render(
+    <TaskUsagePricingEditor
+      outputVideoBilling
+      billingExpr='tier("base", u("seconds") * 0.4 + u("input_images") * 0.1)'
+      requestRuleExpr=''
+      usageSchema={videoSchema}
+      usageHidden={{ resolution: { '720p': 'hidden' } }}
+      onBillingExprChange={vi.fn()}
+      onRequestRuleExprChange={vi.fn()}
+    />
+  )
+  expect(
+    screen.getByRole('combobox', {
+      name: 'Output video billing method: Output resolution: 720p',
+    })
+  ).toBeDisabled()
+  expect(
+    screen.getByRole('textbox', {
+      name: 'Output video unit price: Output resolution: 720p',
+    })
+  ).toBeDisabled()
+  expect(
+    screen.getByRole('combobox', {
+      name: 'Output video billing method: Output resolution: 1080p',
+    })
+  ).toBeEnabled()
+})
 
 function renderPricing(unitLabel?: Record<string, string>) {
   const onBillingExprChange = vi.fn()

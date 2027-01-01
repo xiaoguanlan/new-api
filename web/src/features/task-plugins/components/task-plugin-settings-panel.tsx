@@ -24,7 +24,6 @@ import { toast } from 'sonner'
 
 import { CopyButton } from '@/components/copy-button'
 import { ConfirmDialog } from '@/components/confirm-dialog'
-import { Dialog } from '@/components/dialog'
 import { StaticDataTable } from '@/components/data-table'
 import { EmptyState } from '@/components/empty-state'
 import { ErrorState } from '@/components/error-state'
@@ -303,9 +302,6 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView; onDirty
   const [preview, setPreview] = useState(false)
   const [search, setSearch] = useState('')
   const [independent, setIndependent] = useState(!props.view.inherited)
-  const [materialModel, setMaterialModel] = useState<{ kind: 'model' | 'family'; id: number } | null>(null)
-  const materialEntry = materialModel?.kind === 'model' ? models.find((entry) => entry.id === materialModel.id) : families.find((entry) => entry.id === materialModel?.id)
-  const materialSchema = props.view.schema?.fields.reference_media
   const saveMutation = useMutation({
     mutationFn: (next: { models: ModelEntry[]; families: FamilyEntry[] }) =>
       updateTaskPluginSettings(props.view.plugin_key, {
@@ -480,7 +476,18 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView; onDirty
       .includes(search.trim().toLowerCase())
   )
   const extraFields = Object.entries(props.view.schema?.fields ?? {}).filter(
-    ([name]) => name !== 'models' && name !== 'families' && !(meaicc && ['input_images_enabled', 'input_videos_enabled', 'input_audios_enabled'].includes(name))
+    ([name]) =>
+      name !== 'models' &&
+      name !== 'families' &&
+      !(
+        meaicc &&
+        [
+          'reference_media',
+          'input_images_enabled',
+          'input_videos_enabled',
+          'input_audios_enabled',
+        ].includes(name)
+      )
   )
 
   const addSyncedModel = (upstream: string) => {
@@ -823,7 +830,6 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView; onDirty
                     </Button>
                   </TableCell>
                   <TableCell className='text-right'>
-                    {meaicc && materialSchema && <Button type='button' variant='ghost' size='sm' onClick={() => setMaterialModel({ kind: 'model', id: entry.id })}>{t('Reference material settings')}</Button>}
                     <Button
                       type='button'
                       variant='ghost'
@@ -876,7 +882,6 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView; onDirty
           <div className='space-y-4'>
             {families.map((family) => (
               <div key={family.id} className='space-y-3 rounded-lg border p-3'>
-                {meaicc && materialSchema && <Button type='button' variant='outline' size='sm' onClick={() => setMaterialModel({ kind: 'family', id: family.id })}>{t('Reference material settings')}</Button>}
                 <div className='flex flex-wrap items-end gap-2'>
                   <div className='min-w-40 flex-1 space-y-1'>
                     <Label>{t('Family model')}</Label>
@@ -1203,22 +1208,6 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView; onDirty
         </Button>
       </div>
       </fieldset>
-      {materialModel && materialEntry && materialSchema && <Dialog open onOpenChange={(open) => { if (!open) setMaterialModel(null) }} title={`${t('Reference material settings')} · ${materialEntry.name}`} contentClassName='sm:max-w-2xl'>
-        <div className='max-h-[65vh] overflow-y-auto space-y-4'>
-          <p className='text-muted-foreground text-sm'>{t('Empty values inherit the channel or global reference rules.')}</p>
-          <SettingsScalarField name='reference_media' field={materialSchema} value={materialEntry.reference_media} inherited={draft.reference_media} onChange={(value) => {
-            props.onDirtyChange(true)
-            const reference_media = value as Record<string, unknown>
-            if (materialModel.kind === 'model') setModels((current) => current.map((entry) => entry.id === materialModel.id ? { ...entry, reference_media } : entry))
-            else setFamilies((current) => current.map((entry) => entry.id === materialModel.id ? { ...entry, reference_media } : entry))
-          }} />
-          <Button type='button' variant='outline' onClick={() => {
-            props.onDirtyChange(true)
-            if (materialModel.kind === 'model') setModels((current) => current.map((entry) => entry.id === materialModel.id ? { ...entry, reference_media: undefined } : entry))
-            else setFamilies((current) => current.map((entry) => entry.id === materialModel.id ? { ...entry, reference_media: undefined } : entry))
-          }}>{t('Reset to defaults')}</Button>
-        </div>
-      </Dialog>}
     </div>
   )
 }

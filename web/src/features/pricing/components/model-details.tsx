@@ -1512,16 +1512,44 @@ export function ModelDetailsContent(props: ModelDetailsContentProps) {
     model.billing_usage_schema = other?.billing_usage_schema
     model.request_parameters = undefined
   }
-  return <div className='space-y-4'>
+  let channelControl: React.ReactNode = null
+  if (channels.length > 1 || hasOther) {
+    channelControl = (
+      <Combobox
+        aria-label={t('Channel')}
+        value={channel ? String(channel.channel_id) : '__other__'}
+        options={[
+          ...channels.map((item) => ({
+            value: String(item.channel_id),
+            label: item.channel_name,
+          })),
+          ...(hasOther
+            ? [{ value: '__other__', label: t('Other providers') }]
+            : []),
+        ]}
+        onValueChange={(value) => setChannelChoice(value ?? '')}
+      />
+    )
+  } else if (channel) {
+    channelControl = (
+      <p className='self-center text-sm'>
+        {t('Channel')}: {channel.channel_name}
+      </p>
+    )
+  }
+  const selector = (
     <div className='grid gap-3 sm:grid-cols-2'>
       <Combobox aria-label={t('Group')} value={group} options={groups.map((value) => ({ value, label: props.usableGroup[value]?.desc || value }))} onValueChange={(value) => { setGroupChoice(value ?? ''); setChannelChoice('') }} />
-      {(channels.length > 1 || hasOther) ? <Combobox aria-label={t('Channel')} value={channel ? String(channel.channel_id) : '__other__'} options={[...channels.map((item) => ({ value: String(item.channel_id), label: item.channel_name })), ...(hasOther ? [{ value: '__other__', label: t('Other providers') }] : [])]} onValueChange={(value) => setChannelChoice(value ?? '')} /> : channel ? <p className='self-center text-sm'>{t('Channel')}: {channel.channel_name}</p> : null}
+      {channelControl}
     </div>
-    {channel || hasOther ? <SelectedModelDetailsContent key={`${props.model.model_name}:${group}:${channel?.channel_id ?? 'other'}`} {...props} model={model} usableGroup={group ? { [group]: props.usableGroup[group] } : {}} selectedChannel={Boolean(channel)} /> : <EmptyState title={t('No available channels in this group')} />}
-  </div>
+  )
+  if (!channel && !hasOther) {
+    return <div className='space-y-4'>{selector}<EmptyState title={t('No available channels in this group')} /></div>
+  }
+  return <SelectedModelDetailsContent key={`${props.model.model_name}:${group}:${channel?.channel_id ?? 'other'}`} {...props} model={model} usableGroup={group ? { [group]: props.usableGroup[group] } : {}} selectedChannel={Boolean(channel)} groupChannelSelector={selector} />
 }
 
-function SelectedModelDetailsContent(props: ModelDetailsContentProps & { selectedChannel?: boolean }) {
+function SelectedModelDetailsContent(props: ModelDetailsContentProps & { selectedChannel?: boolean; groupChannelSelector?: React.ReactNode }) {
   const { t } = useTranslation()
   const showRechargePrice = props.showRechargePrice ?? false
 
@@ -1542,6 +1570,7 @@ function SelectedModelDetailsContent(props: ModelDetailsContentProps & { selecte
   return (
     <div className='@container/details space-y-4'>
       <ModelHeader model={props.model} />
+      {props.groupChannelSelector}
 
       <Tabs defaultValue='overview' className='gap-4'>
         <TabsList className='bg-muted/60 grid w-full grid-cols-3 gap-1 rounded-lg p-1 group-data-horizontal/tabs:h-auto'>

@@ -481,9 +481,7 @@ const ModelRatioVisualEditorComponent = forwardRef<
       )
       const pluginHiddenMap = safeJsonParse<Record<string, unknown>>(
         pluginUsageHidden,
-        channelBillingExpr,
-        channelReferenceMedia,
-        { fallback: {} }
+        { fallback: {}, silent: true }
       )
       for (const variant of Object.keys(pluginHiddenMap)) {
         if (splitPluginBillingExprKey(variant)?.[1] === name) {

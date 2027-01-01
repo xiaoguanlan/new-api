@@ -56,6 +56,8 @@ const defaultModelSettings: ModelSettings = {
   'billing_setting.billing_expr': '{}',
   'billing_setting.plugin_billing_expr': '{}',
   'billing_setting.plugin_usage_hidden': '{}',
+  'billing_setting.channel_billing_expr': '{}',
+  'billing_setting.channel_reference_media': '{}',
   'tool_price_setting.prices': '{}',
   TopupGroupRatio: '',
   GroupRatio: '',

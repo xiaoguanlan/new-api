@@ -81,6 +81,7 @@ import { RequestSimulation } from './request-simulation'
 import { TaskPricingMatrix } from './task-pricing-matrix'
 
 type TaskUsagePricingEditorProps = {
+  outputVideoBilling?: boolean
   currency?: PricingCurrency
   billingExpr: string
   requestRuleExpr: string
@@ -97,6 +98,7 @@ type TaskUsagePricingEditorProps = {
 type EditorMode = 'visual' | 'raw'
 
 type TaskBillingPreviewProps = {
+  outputVideoBilling?: boolean
   currency?: PricingCurrency
   config: TaskVisualConfig | null
   requestRuleExpr: string
@@ -117,7 +119,7 @@ function TaskBillingPreview(props: TaskBillingPreviewProps) {
 
   const formulaParts = (result?.parts ?? []).map((part) => {
     if (part.kind === 'constant') {
-      return `${t('Additional charge')}: ${formatPricingAmount(part.amount, props.currency)}`
+      return `${props.outputVideoBilling ? t('Output video unit price') : t('Additional charge')}: ${formatPricingAmount(part.amount, props.currency)}`
     }
 
     const definition = props.usageSchema[part.field ?? '']
@@ -504,14 +506,17 @@ export const TaskUsagePricingEditor = memo(function TaskUsagePricingEditor(
       <div className='bg-muted/30 space-y-3 rounded-md border p-3'>
         {editorMode === 'visual' ? (
           <>
-            {enumFields.length > 0 ? (
+            {enumFields.length > 0 || props.outputVideoBilling ? (
               <div className='flex flex-col gap-3'>
                 <p className='text-muted-foreground text-xs'>
                   {t(
-                    'Set prices for each set of conditions below. Cost = usage × unit price + additional charge. Token prices are per million tokens.'
+                    props.outputVideoBilling
+                      ? 'Choose per-request or per-duration billing for each resolution. After switching, check the output video unit price against its new unit. Input materials are billed separately.'
+                      : 'Set prices for each set of conditions below. Cost = usage × unit price + additional charge. Token prices are per million tokens.'
                   )}
                 </p>
                 <TaskPricingMatrix
+                  outputVideoBilling={props.outputVideoBilling}
                   currency={props.currency}
                   rows={matrixRows}
                   usageSchema={props.usageSchema}
@@ -643,6 +648,7 @@ export const TaskUsagePricingEditor = memo(function TaskUsagePricingEditor(
             )}
 
             <TaskBillingPreview
+              outputVideoBilling={props.outputVideoBilling}
               currency={props.currency}
               config={previewConfig}
               requestRuleExpr={previewRequestRuleExpr}
@@ -706,6 +712,7 @@ export const TaskUsagePricingEditor = memo(function TaskUsagePricingEditor(
               spellCheck={false}
             />
             <TaskBillingPreview
+              outputVideoBilling={props.outputVideoBilling}
               currency={props.currency}
               config={previewConfig}
               requestRuleExpr={previewRequestRuleExpr}

@@ -258,6 +258,8 @@ export type ModelSettings = {
   'billing_setting.billing_expr': string
   'billing_setting.plugin_billing_expr': string
   'billing_setting.plugin_usage_hidden': string
+  'billing_setting.channel_billing_expr': string
+  'billing_setting.channel_reference_media': string
   'tool_price_setting.prices': string
   TopupGroupRatio: string
   GroupRatio: string
@@ -308,6 +310,8 @@ export type BillingSettings = {
   'billing_setting.billing_expr': string
   'billing_setting.plugin_billing_expr': string
   'billing_setting.plugin_usage_hidden': string
+  'billing_setting.channel_billing_expr': string
+  'billing_setting.channel_reference_media': string
   'tool_price_setting.prices': string
   TopupGroupRatio: string
   GroupRatio: string

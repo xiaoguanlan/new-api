@@ -906,6 +906,7 @@ export const ModelPricingEditorPanel = forwardRef<
   const expressionEditor =
     usesTaskPricing && taskUsageSchema ? (
       <TaskUsagePricingEditor
+        outputVideoBilling={modelPluginKey === 'meaicc'}
         currency={currency}
         key={`${editorReloadToken}:${watchedValues.name}`}
         billingExpr={resolvedBillingExpr}

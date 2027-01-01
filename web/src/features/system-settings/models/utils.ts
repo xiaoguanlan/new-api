@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-export function formatJsonForTextarea(value: string) {
+export function formatJsonForTextarea(value: string | undefined) {
   if (!value || !value.trim()) {
     return ''
   }
@@ -29,8 +29,8 @@ export function formatJsonForTextarea(value: string) {
   }
 }
 
-export function normalizeJsonString(value: string) {
-  const trimmed = value.trim()
+export function normalizeJsonString(value: string | undefined) {
+  const trimmed = (value ?? '').trim()
   if (!trimmed) {
     return ''
   }
@@ -72,7 +72,7 @@ function extractErrorPosition(
     const lines = jsonString.substring(0, position).split('\n')
     return {
       line: lines.length,
-      column: lines[lines.length - 1].length + 1,
+      column: (lines.at(-1)?.length ?? 0) + 1,
       position,
     }
   }

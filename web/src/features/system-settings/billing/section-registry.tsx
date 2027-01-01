@@ -40,6 +40,10 @@ const getModelDefaults = (settings: BillingSettings) => ({
   BillingExpr: settings['billing_setting.billing_expr'],
   PluginBillingExpr: settings['billing_setting.plugin_billing_expr'],
   PluginUsageHidden: settings['billing_setting.plugin_usage_hidden'],
+  ChannelBillingExpr:
+    settings['billing_setting.channel_billing_expr'] ?? '{}',
+  ChannelReferenceMedia:
+    settings['billing_setting.channel_reference_media'] ?? '{}',
 })
 
 const getGroupDefaults = (settings: BillingSettings) => ({

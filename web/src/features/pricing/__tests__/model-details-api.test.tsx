@@ -137,3 +137,56 @@ it('keeps disabled resolutions and their parameter instructions visible', () => 
   expect(screen.getByText('5-30s')).toBeVisible()
   expect(screen.getByText('Disabled')).toBeVisible()
 })
+
+it('hides the model and reference material columns from the resolution list', () => {
+  const model = {
+    ...taskModel(),
+    model_resolutions: [
+      {
+        plugin_key: 'meaicc',
+        plugin_name: 'Meaicc',
+        resolution: '720p',
+        description: 'First frame supported',
+        enabled: true,
+        reference_media: { image: { enabled: false } },
+      },
+    ],
+  }
+  const { rerender } = render(<ModelDetailsApi model={model} endpointMap={{}} />)
+  expect(
+    screen.getByRole('columnheader', { name: 'Resolution' })
+  ).toBeVisible()
+  expect(
+    screen.queryByRole('columnheader', { name: 'Model' })
+  ).not.toBeInTheDocument()
+  expect(
+    screen.queryByRole('columnheader', { name: 'Reference material settings' })
+  ).not.toBeInTheDocument()
+  expect(
+    screen.queryByRole('columnheader', { name: 'Provider' })
+  ).not.toBeInTheDocument()
+
+  rerender(
+    <ModelDetailsApi
+      model={{
+        ...model,
+        model_resolutions: [
+          ...model.model_resolutions,
+          {
+            plugin_key: 'other',
+            plugin_name: 'Other provider',
+            resolution: '1080p',
+            description: 'Second provider',
+            enabled: true,
+          },
+        ],
+      }}
+      endpointMap={{}}
+    />
+  )
+  expect(
+    screen.getByRole('columnheader', { name: 'Provider' })
+  ).toBeVisible()
+  expect(screen.getByText('Meaicc')).toBeVisible()
+  expect(screen.getByText('Other provider')).toBeVisible()
+})

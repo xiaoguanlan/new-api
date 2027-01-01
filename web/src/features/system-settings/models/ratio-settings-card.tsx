@@ -202,9 +202,11 @@ export function RatioSettingsCard({
             PluginUsageHidden:
               pricingBaseline.options['billing_setting.plugin_usage_hidden'],
             ChannelBillingExpr:
-              pricingBaseline.options['billing_setting.channel_billing_expr'],
+              pricingBaseline.options['billing_setting.channel_billing_expr'] ??
+              '',
             ChannelReferenceMedia:
-              pricingBaseline.options['billing_setting.channel_reference_media'],
+              pricingBaseline.options['billing_setting.channel_reference_media'] ??
+              '',
           }
         : initialModelDefaults,
     [initialModelDefaults, pricingBaseline]

@@ -35,6 +35,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from '@/components/ui/collapsible'
+import { Combobox } from '@/components/ui/combobox'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -95,6 +96,7 @@ import { cn } from '@/lib/utils'
 const TASK_MATRIX_GROUP_THRESHOLD = 24
 
 type TaskPricingMatrixProps = {
+  outputVideoBilling?: boolean
   renderRowAction?: (row: TaskMatrixRow) => ReactNode
   currency?: PricingCurrency
   rows: TaskMatrixRow[]
@@ -110,6 +112,102 @@ type TaskPricingMatrixProps = {
 type IndexedTaskMatrixRow = {
   index: number
   row: TaskMatrixRow
+}
+
+function OutputVideoPriceField(props: {
+  currency?: PricingCurrency
+  row: TaskMatrixRow
+  rowLabel: string
+  rowIndex: number
+  disabled: boolean
+  onChange: (next: TaskMatrixRow) => void
+  onPriceKeyDown: TaskMatrixTableProps['onPriceKeyDown']
+}) {
+  const { t } = useTranslation()
+  const [mode, setMode] = useState(() => {
+    if (props.row.constant > 0) {
+      return props.row.unitPrices.seconds > 0 ? 'combined' : 'request'
+    }
+    return 'second'
+  })
+  const options = [
+    { value: 'request', label: t('Bill per request') },
+    { value: 'second', label: t('Per duration (seconds)') },
+  ]
+  if (mode === 'combined') {
+    options.push({ value: 'combined', label: t('Per request and duration') })
+  }
+  let fields = ['seconds']
+  if (mode === 'combined') fields = ['constant', 'seconds']
+  else if (mode === 'request') fields = ['constant']
+
+  return (
+    <div className='flex min-w-52 flex-col gap-2'>
+      <Combobox
+        aria-label={`${t('Output video billing method')}: ${props.rowLabel}`}
+        options={options}
+        value={mode}
+        disabled={props.disabled}
+        onValueChange={(value) => {
+          if (!value || value === mode) return
+          setMode(value)
+          const secondsPrice = props.row.unitPrices.seconds ?? 0
+          const requestPrice = props.row.constant
+          props.onChange({
+            ...props.row,
+            constant: value === 'request' ? requestPrice || secondsPrice : 0,
+            unitPrices: {
+              ...props.row.unitPrices,
+              seconds: value === 'second' ? secondsPrice || requestPrice : 0,
+            },
+          })
+        }}
+      />
+      {fields.map((field) => (
+        <div key={field} className='flex items-center gap-2'>
+          <PricingAmountInput
+            currency={props.currency}
+            min={0}
+            step={0.000001}
+            disabled={props.disabled}
+            value={
+              field === 'constant'
+                ? props.row.constant
+                : (props.row.unitPrices.seconds ?? 0)
+            }
+            aria-label={`${t('Output video unit price')}: ${props.rowLabel}${mode === 'combined' ? ` · ${field === 'constant' ? t('Bill per request') : t('Per duration (seconds)')}` : ''}`}
+            data-matrix-col={field}
+            data-matrix-row={props.rowIndex}
+            onFocus={(event) => {
+              if (Number(event.currentTarget.value) === 0) {
+                event.currentTarget.select()
+              }
+            }}
+            onChange={(usd) => {
+              const parsed = Number(usd)
+              const price = Number.isFinite(parsed) && parsed >= 0 ? parsed : 0
+              props.onChange(
+                field === 'constant'
+                  ? { ...props.row, constant: price }
+                  : {
+                      ...props.row,
+                      unitPrices: { ...props.row.unitPrices, seconds: price },
+                    }
+              )
+            }}
+            onKeyDown={(event) =>
+              props.onPriceKeyDown(event, props.rowIndex, field)
+            }
+            className='min-w-28 font-mono'
+          />
+          <span className='text-muted-foreground shrink-0 text-xs'>
+            {(props.currency ?? USD_PRICING_CURRENCY).symbol}/
+            {field === 'constant' ? t('request') : t('second')}
+          </span>
+        </div>
+      ))}
+    </div>
+  )
 }
 
 type FillColumnPopoverProps = {
@@ -326,6 +424,7 @@ function UsageVisibilityControl(props: UsageVisibilityControlProps) {
 }
 
 type TaskMatrixTableProps = {
+  outputVideoBilling?: boolean
   renderRowAction?: (row: TaskMatrixRow) => ReactNode
   currency?: PricingCurrency
   entries: IndexedTaskMatrixRow[]
@@ -363,6 +462,9 @@ function TaskMatrixTable(props: TaskMatrixTableProps) {
   const visibleEnumFields = props.enumFields.filter(
     ([field]) => field !== props.hiddenEnumField
   )
+  const displayedNumberFields = props.numberFields.filter(
+    ([field]) => !props.outputVideoBilling || field !== 'seconds'
+  )
 
   return (
     <Table className='min-w-max'>
@@ -375,7 +477,10 @@ function TaskMatrixTable(props: TaskMatrixTableProps) {
               </span>
             </TableHead>
           ))}
-          {props.numberFields.map(([field, definition]) => (
+          {props.outputVideoBilling && (
+            <TableHead scope='col'>{t('Output video billing')}</TableHead>
+          )}
+          {displayedNumberFields.map(([field, definition]) => (
             <TableHead key={field} scope='col' className='min-w-40'>
               <div className='flex items-center justify-between gap-2'>
                 <div className='flex flex-col gap-0.5'>
@@ -404,7 +509,7 @@ function TaskMatrixTable(props: TaskMatrixTableProps) {
               </div>
             </TableHead>
           ))}
-          {props.showConstant ? (
+          {props.showConstant && !props.outputVideoBilling ? (
             <TableHead scope='col' className='min-w-40'>
               <div className='flex items-center justify-between gap-2'>
                 <div className='flex flex-col gap-0.5'>
@@ -531,7 +636,20 @@ function TaskMatrixTable(props: TaskMatrixTableProps) {
                   </span>
                 </TableCell>
               ))}
-              {props.numberFields.map(([field]) => (
+              {props.outputVideoBilling && (
+                <TableCell>
+                  <OutputVideoPriceField
+                    currency={props.currency}
+                    row={entry.row}
+                    rowLabel={rowLabel}
+                    rowIndex={entry.index}
+                    disabled={rowDisabled}
+                    onChange={(next) => props.onRowChange(entry.index, next)}
+                    onPriceKeyDown={props.onPriceKeyDown}
+                  />
+                </TableCell>
+              )}
+              {displayedNumberFields.map(([field]) => (
                 <TableCell key={field}>
                   <PricingAmountInput
                     currency={props.currency}
@@ -565,7 +683,7 @@ function TaskMatrixTable(props: TaskMatrixTableProps) {
                   />
                 </TableCell>
               ))}
-              {props.showConstant ? (
+              {props.showConstant && !props.outputVideoBilling ? (
                 <TableCell>
                   <PricingAmountInput
                     currency={props.currency}
@@ -738,7 +856,12 @@ export function TaskPricingMatrix(props: TaskPricingMatrixProps) {
   ) => {
     if (event.key !== 'Enter' || rowIndex >= props.rows.length - 1) return
     event.preventDefault()
-    const selector = `input[data-matrix-col="${CSS.escape(priceKey)}"][data-matrix-row="${rowIndex + 1}"]`
+    const columnSelector =
+      props.outputVideoBilling &&
+      (priceKey === 'seconds' || priceKey === 'constant')
+        ? ':is([data-matrix-col="seconds"], [data-matrix-col="constant"])'
+        : `[data-matrix-col="${CSS.escape(priceKey)}"]`
+    const selector = `input${columnSelector}[data-matrix-row="${rowIndex + 1}"]`
     const nextInput =
       containerRef.current?.querySelector<HTMLInputElement>(selector)
     if (nextInput) {
@@ -810,6 +933,7 @@ export function TaskPricingMatrix(props: TaskPricingMatrixProps) {
               if (groupEntries.length === 0) return null
               return (
                 <TaskMatrixGroup
+                  outputVideoBilling={props.outputVideoBilling}
                   currency={props.currency}
                   key={groupValue}
                   entries={groupEntries}
@@ -849,6 +973,7 @@ export function TaskPricingMatrix(props: TaskPricingMatrixProps) {
           </div>
         ) : (
           <TaskMatrixTable
+            outputVideoBilling={props.outputVideoBilling}
             currency={props.currency}
             entries={entries}
             enumFields={enumFields}

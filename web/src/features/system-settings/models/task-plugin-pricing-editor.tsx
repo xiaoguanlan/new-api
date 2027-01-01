@@ -302,6 +302,7 @@ export function TaskPluginPricingEditor(props: TaskPluginPricingEditorProps) {
             )}
             {separate ? (
               <TaskUsagePricingEditor
+                outputVideoBilling={key === 'meaicc'}
                 currency={props.currency}
                 billingExpr={split.billingExpr}
                 requestRuleExpr={split.requestRuleExpr}
