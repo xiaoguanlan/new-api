@@ -91,7 +91,7 @@ func GetTaskPluginSettings(c *gin.Context) {
 				view.Settings = map[string]any{}
 			}
 		}
-		if derived, deriveErr := jsplugin.DefaultRegistry.ValidateSettingsChange(plugin.Meta.Key, view.Settings); deriveErr != nil {
+		if derived, deriveErr := jsplugin.DefaultRegistry.ValidateChannelSettingsChange(plugin.Meta.Key, channel.Id, view.Settings, view.Inherited); deriveErr != nil {
 			view.SettingsError = deriveErr.Error()
 		} else {
 			view.DerivedModels = settingsDerivedModels(plugin.Meta.Key, derived.Meta.Models)
@@ -147,6 +147,13 @@ func PutTaskPluginSettings(c *gin.Context) {
 		return
 	}
 	if channel != nil {
+		if request.Settings == nil {
+			request.Settings = map[string]any{}
+		}
+		if _, err := jsplugin.DefaultRegistry.ValidateChannelSettingsChange(key, channel.Id, request.Settings, request.Reset); err != nil {
+			common.ApiError(c, err)
+			return
+		}
 		config := channel.GetSetting()
 		if config.TaskPluginSettings == nil {
 			config.TaskPluginSettings = map[string]map[string]any{}
@@ -156,10 +163,6 @@ func PutTaskPluginSettings(c *gin.Context) {
 		} else {
 			if request.Settings == nil {
 				request.Settings = map[string]any{}
-			}
-			if _, err := jsplugin.DefaultRegistry.ValidateSettingsChange(key, request.Settings); err != nil {
-				common.ApiError(c, err)
-				return
 			}
 			config.TaskPluginSettings[key] = request.Settings
 		}

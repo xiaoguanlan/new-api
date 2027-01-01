@@ -189,6 +189,7 @@ const SETTINGS_SCHEMA = {
               type: "object",
               fields: {
                 resolution: { type: "string", required: true, maxLength: 16 },
+                reference_media: REFERENCE_MEDIA_SCHEMA,
                 description: PARAMETER_DESCRIPTION,
                 duration: { type: "string", maxLength: 128 },
                 defaultSeconds: { type: "number", minimum: 1, maximum: MAX_SECONDS },
@@ -590,17 +591,19 @@ function finiteNonNegative(value, maximum) {
   return number;
 }
 
-function referenceRules(settings, model, fallback) {
+export function referenceRules(settings, model, fallback, resolution) {
   const source = settings || {};
   const rows = (source.families || []).concat(source.models || []);
   const entry = rows.find(function (row) { return foldedModel(row.name) === foldedModel(model); }) || rows.find(function (row) { return foldedModel(row.name) === foldedModel(fallback); });
   const global = source.reference_media || {};
   const override = entry && entry.reference_media || {};
+  const tier = entry && (entry.tiers || []).find(function (row) { return normalizeResolution(row.resolution) === normalizeResolution(resolution); });
+  const tierOverride = tier && tier.reference_media || {};
   const output = {};
   for (const kind of ["image", "video", "audio"]) {
     const defaults = { enabled: source["input_" + (kind === "audio" ? "audios" : kind + "s") + "_enabled"] !== false, maxCount: kind === "image" ? 128 : 7, maxMB: 64 };
     if (kind !== "image") Object.assign(defaults, { minSeconds: 2, maxSeconds: 15, totalSeconds: 15 });
-    const rule = Object.assign(defaults, global[kind] || {}, override[kind] || {});
+    const rule = Object.assign(defaults, global[kind] || {}, override[kind] || {}, tierOverride[kind] || {});
     if (!Number.isInteger(rule.maxCount) || rule.maxCount < 0 || rule.maxCount > 128 || !Number.isFinite(rule.maxMB) || rule.maxMB <= 0 || rule.maxMB > 1024) throw new Error("Invalid reference material limits");
     if (kind !== "image" && (!Number.isFinite(rule.minSeconds) || !Number.isFinite(rule.maxSeconds) || !Number.isFinite(rule.totalSeconds) || rule.minSeconds <= 0 || rule.minSeconds > rule.maxSeconds || rule.maxSeconds > MAX_SECONDS || rule.totalSeconds < rule.minSeconds || rule.totalSeconds > MAX_SECONDS)) throw new Error("Invalid reference duration limits");
     output[kind] = rule;
@@ -625,7 +628,8 @@ export function inheritSettings(parent, own) {
 // All supported JSON/metadata aliases and uploaded parts share the same list.
 export function referenceMedia(ctx) {
   const req = ctx.requestBody || {};
-  const rules = referenceRules(ctx.settings, ctx.upstreamModel || ctx.model, ctx.model);
+  const target = resolveTarget(ctx, req);
+  const rules = referenceRules(ctx.settings, ctx.upstreamModel || ctx.model, ctx.model, target.resolution);
   const references = [];
   const metadata = isPlainObject(req.metadata) ? req.metadata : {};
   const input = isPlainObject(metadata.input) ? metadata.input : {};
@@ -689,7 +693,7 @@ function measuredReferenceUsage(ctx) {
   const references = referenceMedia(ctx);
   if (!references.length) return { input_images: 0, input_video_seconds: 0, input_audio_seconds: 0 };
   if (!Array.isArray(ctx.referenceMedia) || ctx.referenceMedia.length !== references.length) throw new Error("Reference material requires server verification");
-  const rules = referenceRules(ctx.settings, ctx.upstreamModel || ctx.model, ctx.model);
+  const rules = referenceRules(ctx.settings, ctx.upstreamModel || ctx.model, ctx.model, resolveTarget(ctx, ctx.requestBody || {}).resolution);
   const facts = { input_images: 0, input_video_seconds: 0, input_audio_seconds: 0 };
   for (let i = 0; i < references.length; i++) {
     const expected = references[i];
@@ -796,7 +800,10 @@ function requestSchemaForFamily(family, tiers) {
 // request schema, and a model name declared twice is published once.
 export function applySettings(settings) {
   referenceRules(settings, "");
-  for (const entry of (settings && settings.models || []).concat(settings && settings.families || [])) referenceRules(settings, entry.name);
+  for (const entry of (settings && settings.models || []).concat(settings && settings.families || [])) {
+    referenceRules(settings, entry.name);
+    for (const tier of entry.tiers || []) referenceRules(settings, entry.name, entry.name, tier.resolution);
+  }
   const config = modelConfig(settings);
   const models = [];
   const profiles = [];
@@ -854,7 +861,7 @@ export const meta = {
     en: "Meaicc video gateway: one model per family with per-resolution tiers",
     zh: "Meaicc 视频网关：同系列模型按分辨率归集调用",
   },
-  version: "1.6.0",
+  version: "1.7.0",
   author: { name: "Meaicc" },
   // Every client model comes from the model configuration, which starts
   // empty; the plugin itself declares none and serves no model until the
@@ -870,7 +877,6 @@ export const meta = {
     { label: "Seedance 2.0 · 480p · 10s", facts: { seconds: 10, resolution: "480p", input_images: 0, input_video_seconds: 0, input_audio_seconds: 0 } },
   ],
   settings: SETTINGS_SCHEMA,
-  noConstantCharge: true,
   protocols: [{ name: "openai_responses", supports: ["stream", "sync", "background"] }, "openai_video"],
 };
 
@@ -1034,11 +1040,6 @@ export function extractUsageOnComplete(task, taskResult, body) {
   const completedInputImages = finiteNonNegative(inputImages, MAX_INPUT_IMAGES);
   if (completedInputImages !== undefined && Number.isInteger(completedInputImages)) facts.input_images = completedInputImages;
   const savedSettings = task && task.settings;
-  const savedRules = referenceRules(savedSettings, task && task.upstreamModel, task && task.model);
-  const inputVideoSeconds = finiteNonNegative(usage.input_video_seconds, savedRules.video.totalSeconds);
-  if (inputVideoSeconds !== undefined) facts.input_video_seconds = inputVideoSeconds;
-  const inputAudioSeconds = finiteNonNegative(usage.input_audio_seconds, savedRules.audio.totalSeconds);
-  if (inputAudioSeconds !== undefined) facts.input_audio_seconds = inputAudioSeconds;
   // Completion facts settle the charge, so they must use the same resolution
   // table the submission was priced with.
   const properties = isPlainObject(task && task.properties) ? task.properties : {};
@@ -1047,6 +1048,11 @@ export function extractUsageOnComplete(task, taskResult, body) {
   const config = modelConfig(savedSettings);
   const tiers = completionTiers(config, [upstreamModel, originModel]);
   const resolution = resolutionFromModelName(upstreamModel, config.rawResolutions) || normalizeResolution(source.resolution) || resolutionFromSize(source.size, tiers);
+  const savedRules = referenceRules(savedSettings, task && task.upstreamModel, task && task.model, resolution || (task && task.billingResolution));
+  const inputVideoSeconds = finiteNonNegative(usage.input_video_seconds, savedRules.video.totalSeconds);
+  if (inputVideoSeconds !== undefined) facts.input_video_seconds = inputVideoSeconds;
+  const inputAudioSeconds = finiteNonNegative(usage.input_audio_seconds, savedRules.audio.totalSeconds);
+  if (inputAudioSeconds !== undefined) facts.input_audio_seconds = inputAudioSeconds;
   // Dropping only the resolution keeps the delivered seconds billable; emitting
   // an undeclared tier would make the host reject seconds along with it.
   if (resolution && tiers.indexOf(resolution) >= 0) facts.resolution = resolution;

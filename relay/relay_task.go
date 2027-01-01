@@ -31,13 +31,13 @@ import (
 
 type TaskSubmitResult struct {
 	PluginConfiguration []byte
-	UpstreamTaskID string
-	TaskData       []byte
-	ClientResponse any
-	Platform       constant.TaskPlatform
-	Quota          int
-	Immediate      *relaycommon.TaskInfo
-	PluginState    []byte
+	UpstreamTaskID      string
+	TaskData            []byte
+	ClientResponse      any
+	Platform            constant.TaskPlatform
+	Quota               int
+	Immediate           *relaycommon.TaskInfo
+	PluginState         []byte
 	//PerCallPrice   types.PriceData
 }
 
@@ -261,7 +261,7 @@ func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitRe
 	if pinnedPlugin.Plugin != nil {
 		pluginKey = pinnedPlugin.Plugin.Meta.Key
 	}
-	exprStr, exists := billing_setting.ResolveTaskBillingExpr(pluginKey, modelName, info.UpstreamModelName)
+	exprStr, exists := billing_setting.ResolveChannelTaskBillingExpr(info.ChannelId, pluginKey, modelName, info.UpstreamModelName)
 	useTiered := exists || billing_setting.GetBillingMode(modelName) == billing_setting.BillingModeTieredExpr
 	if useTiered {
 		provider, supported := adaptor.(channel.TaskUsageFactsProvider)
@@ -423,13 +423,13 @@ func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitRe
 	}
 
 	return &TaskSubmitResult{
-		UpstreamTaskID: parsed.UpstreamTaskID,
-		TaskData:       parsed.TaskData,
-		ClientResponse: parsed.ClientResponse,
-		Platform:       platform,
-		Quota:          billedQuota,
-		Immediate:      parsed.Immediate,
-		PluginState:    parsed.PluginState,
+		UpstreamTaskID:      parsed.UpstreamTaskID,
+		TaskData:            parsed.TaskData,
+		ClientResponse:      parsed.ClientResponse,
+		Platform:            platform,
+		Quota:               billedQuota,
+		Immediate:           parsed.Immediate,
+		PluginState:         parsed.PluginState,
 		PluginConfiguration: parsed.PluginConfiguration,
 	}, nil
 }

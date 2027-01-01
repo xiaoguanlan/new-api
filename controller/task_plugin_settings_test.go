@@ -300,4 +300,14 @@ func TestPluginResolutionDescriptionsFollowUsableGroups(t *testing.T) {
 	assert.Equal(t, "Visible retired option", visible[0].ModelResolutions[0].Description)
 	assert.False(t, visible[0].ModelResolutions[0].Enabled)
 	assert.Len(t, cached[0].ModelResolutions, 2, "filtering one user must not mutate the shared pricing cache")
+	cached[0].ChannelPricing = []model.PricingChannel{
+		{ChannelID: 1, ChannelName: "public", EnableGroups: []string{"default", "vip"}},
+		{ChannelID: 2, ChannelName: "private", EnableGroups: []string{"vip"}},
+	}
+	visible = filterPricingByUsableGroups(cached, map[string]string{"default": "Default"})
+	require.Len(t, visible[0].ChannelPricing, 1)
+	assert.Equal(t, "public", visible[0].ChannelPricing[0].ChannelName)
+	assert.Equal(t, []string{"default"}, visible[0].ChannelPricing[0].EnableGroups)
+	assert.Equal(t, []string{"default", "vip"}, cached[0].ChannelPricing[0].EnableGroups)
+	assert.Len(t, cached[0].ChannelPricing, 2)
 }

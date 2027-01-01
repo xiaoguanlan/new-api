@@ -37,6 +37,55 @@ func (p *LoadedPlugin) SettingsVariants() []*LoadedPlugin {
 	return variants
 }
 
+// ValidateChannelSettingsChange preflights the same inherited settings and
+// routing union that publication will use. It never changes the live registry.
+func (r *Registry) ValidateChannelSettingsChange(key string, id int, values map[string]any, reset bool) (*LoadedPlugin, error) {
+	r.mu.RLock()
+	factory, override := clonePluginMap(r.factory), clonePluginMap(r.override)
+	settings := cloneSettingsMap(r.settings)
+	channels := make(map[int]map[string]map[string]any, len(r.channelSettings)+1)
+	for channelID, entries := range r.channelSettings {
+		channels[channelID] = make(map[string]map[string]any, len(entries))
+		maps.Copy(channels[channelID], entries)
+	}
+	disabled := maps.Clone(r.disabledFactory)
+	r.mu.RUnlock()
+	base := override[key]
+	if base == nil {
+		base = factory[key]
+	}
+	if base == nil {
+		return nil, fmt.Errorf("task plugin %q is not registered", key)
+	}
+	if !reset {
+		if err := ValidateSettings(base.Meta.Settings, values); err != nil {
+			return nil, err
+		}
+	}
+	if channels[id] == nil {
+		channels[id] = map[string]map[string]any{}
+	}
+	if reset {
+		delete(channels[id], key)
+	} else {
+		channels[id][key] = values
+	}
+	derivedFactory, derivedOverride, failures := derivePluginsWithSettings(factory, override, settings)
+	deriveChannelPlugins(factory, derivedFactory, channels, failures)
+	deriveChannelPlugins(override, derivedOverride, channels, failures)
+	if message := failures[fmt.Sprintf("%s/channel/%d", key, id)]; message != "" {
+		return nil, fmt.Errorf("%s", message)
+	}
+	if _, err := buildRoutingGeneration(filterDisabledFactory(derivedFactory, disabled), derivedOverride, 0); err != nil {
+		return nil, err
+	}
+	derived := derivedOverride[key]
+	if derived == nil {
+		derived = derivedFactory[key]
+	}
+	return derived.ForChannel(id), nil
+}
+
 // ResetChannelSettings is called from channel synchronization, including when
 // the memory cache is disabled. Empty objects must survive cloning.
 func (r *Registry) ResetChannelSettings(values map[int]map[string]map[string]any) error {
@@ -86,10 +135,16 @@ func deriveChannelPlugins(base, derived map[string]*LoadedPlugin, channels map[i
 			effective := settings
 			if base[key].Engine.HasExport("inheritSettings") {
 				value, err := base[key].Engine.Call(context.Background(), "inheritSettings", plugin.Settings, settings)
-				if err != nil { failures[fmt.Sprintf("%s/channel/%d", key, id)] = err.Error(); continue }
+				if err != nil {
+					failures[fmt.Sprintf("%s/channel/%d", key, id)] = err.Error()
+					continue
+				}
 				var ok bool
 				effective, ok = value.(map[string]any)
-				if !ok { failures[fmt.Sprintf("%s/channel/%d", key, id)] = "inheritSettings must return an object"; continue }
+				if !ok {
+					failures[fmt.Sprintf("%s/channel/%d", key, id)] = "inheritSettings must return an object"
+					continue
+				}
 			}
 			scoped, err := withSettings(base[key], effective)
 			if err != nil {
@@ -98,6 +153,8 @@ func deriveChannelPlugins(base, derived map[string]*LoadedPlugin, channels map[i
 				scoped = &LoadedPlugin{Meta: cloneMeta(base[key].Meta), Engine: plugin.Engine, Settings: map[string]any{}}
 			}
 			combined.ChannelPlugins[id] = scoped
+			scoped.ChannelPlugins = combined.ChannelPlugins
+			scoped.GlobalPlugin = plugin
 			mergeChannelMetadata(&combined.Meta, scoped.Meta)
 		}
 		if combined != nil {

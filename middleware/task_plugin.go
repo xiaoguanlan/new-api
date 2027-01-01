@@ -29,6 +29,7 @@ import (
 	kitdto "github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting/billing_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
 )
@@ -47,7 +48,7 @@ func scopedTaskPluginChannelFilter(c *gin.Context, request pluginruntime.RouteRe
 			if !settings.BindsTaskPlugin(candidate.Plugin.Meta.Key) {
 				continue
 			}
-			if len(candidate.Plugin.ChannelPlugins) == 0 {
+			if len(candidate.Plugin.ChannelPlugins) == 0 && candidate.Plugin.Meta.Key != "meaicc" {
 				return true
 			}
 			scoped := candidate.Plugin.ForChannel(id)
@@ -61,6 +62,11 @@ func scopedTaskPluginChannelFilter(c *gin.Context, request pluginruntime.RouteRe
 			}
 			if !slices.ContainsFunc(scoped.Meta.Models, func(name string) bool { return strings.EqualFold(name, clientModel) || strings.EqualFold(name, mapped) }) {
 				continue
+			}
+			if scoped.Meta.Key == "meaicc" {
+				effective, err := billing_setting.ApplyMeaiccReferenceMedia(scoped, clientModel, mapped, billing_setting.GetChannelReferenceMedia(id, clientModel, mapped))
+				if err != nil { continue }
+				scoped = effective
 			}
 			ctx := pluginruntime.ProtocolRequestContext{RouteRequestContext: request, Protocol: candidate.Protocol, Operation: candidate.Operation.Name, Model: clientModel, UpstreamModel: mapped}
 			ctx.Settings = scoped.Settings
@@ -748,7 +754,13 @@ func PrepareTaskPluginEndpoint() gin.HandlerFunc {
 			candidateContext.Settings = candidate.Plugin.Settings
 			if selection, exists := c.Get(contextKeyTaskPluginEndpointSelection); exists {
 				if selected, ok := selection.(taskPluginEndpointSelection); ok && selected.Channel != nil {
-					candidateContext.Settings = candidate.Plugin.ForChannel(selected.Channel.Id).Settings
+					scoped := candidate.Plugin.ForChannel(selected.Channel.Id)
+					if scoped.Meta.Key == "meaicc" {
+						effective, err := billing_setting.ApplyMeaiccReferenceMedia(scoped, pinned.Model, pinned.MappedModel, billing_setting.GetChannelReferenceMedia(selected.Channel.Id, pinned.Model, pinned.MappedModel))
+						if err != nil { failures = append(failures, err.Error()); continue }
+						scoped = effective
+					}
+					candidateContext.Settings = scoped.Settings
 				}
 			}
 			// Parsing belongs to durable submission; disconnecting only stops

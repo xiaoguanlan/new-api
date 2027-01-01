@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import assert from 'node:assert/strict'
 
-import { describe, test } from 'vitest'
+import { describe, test, expect } from 'vitest'
 
 import {
   combineBillingExpr,
@@ -48,6 +48,11 @@ function assertConfigRoundTrip(config: TaskVisualConfig) {
 }
 
 describe('task billing expressions', () => {
+  test('loads a constant-only task price into the visual editor', () => {
+    const parsed = tryParseTaskVisualConfig('tier("base", 0.5)', schema)
+    expect(parsed?.tiers[0]).toMatchObject({ constant: 0.5, unitPrices: { seconds: 0, clips: 0 } })
+    expect(parsed && evaluateTaskVisualConfig(parsed, {}, schema)?.total).toBe(0.5)
+  })
   test('round-trips flat, enum-tiered, and additive canonical shapes', () => {
     assertConfigRoundTrip({
       tiers: [

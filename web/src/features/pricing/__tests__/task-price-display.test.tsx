@@ -100,6 +100,40 @@ const model: PricingModel = {
 }
 const clients: QueryClient[] = []
 
+it('switches meaicc channel capabilities and prices with the selected group without retaining stale parameters', async () => {
+  vi.spyOn(api, 'get').mockResolvedValue({ data: { success: true, data: { groups: [] } } })
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  clients.push(client)
+  const channelModel: PricingModel = {
+    ...model,
+    model_name: 'channel-video',
+    has_channel_pricing: true,
+    enable_groups: ['default', 'vip', 'empty', 'free'],
+    channel_pricing: [
+      { channel_id: 1, channel_name: 'Standard channel', enable_groups: ['default', 'free'], billing_mode: 'tiered_expr', billing_expr: 'tier("base", 0.5 + u("seconds") * 0.1)', billing_usage_schema: { seconds: { type: 'number', unit: 'second' } }, resolutions: [{ resolution: '720p', duration: '5-10s', description: 'Standard parameters', enabled: true, reference_media: { image: { enabled: false } } }], request_parameters: [{ name: 'standard_only', type: 'string' }] },
+      { channel_id: 2, channel_name: 'Premium channel', enable_groups: ['vip'], billing_mode: 'tiered_expr', billing_expr: 'tier("base", 2)', billing_usage_schema: { seconds: { type: 'number', unit: 'second' } }, resolutions: [{ resolution: '1080p', duration: '10-30s', description: 'Premium parameters', enabled: true, reference_media: { image: { enabled: true, maxCount: 3 } } }], request_parameters: [{ name: 'premium_only', type: 'string' }] },
+    ],
+  }
+  render(<QueryClientProvider client={client}><ModelDetailsContent model={channelModel} groupRatio={{ default: 2, vip: 3, empty: 1, free: 0 }} usableGroup={{ default: { desc: 'Standard group', ratio: 2 }, vip: { desc: 'Premium group', ratio: 3 }, empty: { desc: 'Empty group', ratio: 1 }, free: { desc: 'Free group', ratio: 0 } }} endpointMap={{}} autoGroups={[]} priceRate={1} usdExchangeRate={1} tokenUnit='M' /></QueryClientProvider>)
+  expect(screen.getByText('Standard parameters')).toBeVisible()
+  expect(screen.queryByText('Premium parameters')).not.toBeInTheDocument()
+  expect(screen.getAllByText('$1').length).toBeGreaterThan(0)
+  const user = userEvent.setup()
+  await user.click(screen.getByRole('combobox', { name: 'Group' }))
+  await user.click(screen.getByRole('option', { name: 'Premium group' }))
+  expect(screen.getByText('Premium parameters')).toBeVisible()
+  expect(screen.queryByText('Standard parameters')).not.toBeInTheDocument()
+  expect(screen.getAllByText('$6').length).toBeGreaterThan(0)
+  await user.click(screen.getByRole('combobox', { name: 'Group' }))
+  await user.click(screen.getByRole('option', { name: 'Empty group' }))
+  expect(screen.getByText('No available channels in this group')).toBeVisible()
+  expect(screen.queryByText('Premium parameters')).not.toBeInTheDocument()
+  await user.click(screen.getByRole('combobox', { name: 'Group' }))
+  await user.click(screen.getByRole('option', { name: 'Free group' }))
+  expect(screen.getByText('Standard parameters')).toBeVisible()
+  expect(screen.getAllByText('$0').length).toBeGreaterThan(0)
+})
+
 it('shows nested task conditions and prices in detail and group tables without ambiguous log matches', () => {
   vi.spyOn(api, 'get').mockResolvedValue({ data: { data: { groups: [] } } })
   const client = new QueryClient({

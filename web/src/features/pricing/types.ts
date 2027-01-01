@@ -92,6 +92,7 @@ export type RequestParameter = {
 }
 
 export type ModelResolution = {
+  reference_media?: ReferenceMediaRules
   duration?: string
   plugin_key: string
   plugin_name: string
@@ -101,6 +102,9 @@ export type ModelResolution = {
 }
 
 export type PricingModel = {
+  has_channel_pricing?: boolean
+  other_channel_groups?: string[]
+  channel_pricing?: PricingChannel[]
   model_resolutions?: ModelResolution[]
   billing_plugin_variants?: BillingPluginVariant[]
   id: number
@@ -149,6 +153,29 @@ export type PricingModel = {
   input_modalities?: Modality[]
   output_modalities?: Modality[]
   capabilities?: ModelCapability[]
+}
+
+export type ReferenceMediaRule = {
+  enabled?: boolean
+  maxCount?: number
+  maxMB?: number
+  minSeconds?: number
+  maxSeconds?: number
+  totalSeconds?: number
+}
+export type ReferenceMediaRules = Partial<Record<'image' | 'video' | 'audio', ReferenceMediaRule>>
+export type ResolutionReferenceMedia = Record<string, ReferenceMediaRules>
+export type PricingChannel = {
+  reference_media_schema?: import('@/features/task-plugins/types').TaskPluginSettingsField
+  channel_id: number
+  channel_name: string
+  enable_groups: string[]
+  billing_expr: string
+  billing_mode: string
+  billing_usage_schema: BillingUsageSchema
+  request_parameters?: RequestParameter[]
+  resolutions: (Omit<ModelResolution, 'plugin_key' | 'plugin_name'> & { reference_media: ReferenceMediaRules })[]
+  stale?: boolean
 }
 
 /** Input/output modalities supported by a model. */

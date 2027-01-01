@@ -302,6 +302,8 @@ function PricingFormFixture(props: {
     BillingExpr: '{}',
     PluginBillingExpr: '{}',
     PluginUsageHidden: '{}',
+    ChannelBillingExpr: '{}',
+    ChannelReferenceMedia: '{}',
     ExposeRatioEnabled: false,
   }
   const [actionsContainer, setActionsContainer] =

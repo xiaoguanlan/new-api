@@ -64,6 +64,8 @@ type ModelFormValues = {
   BillingExpr: string
   PluginBillingExpr: string
   PluginUsageHidden: string
+  ChannelBillingExpr: string
+  ChannelReferenceMedia: string
 }
 
 type ModelRatioFormProps = {
@@ -320,6 +322,8 @@ export const ModelRatioForm = memo(function ModelRatioForm({
               savedBillingExpr={savedValues.BillingExpr}
               savedPluginBillingExpr={savedValues.PluginBillingExpr}
               savedPluginUsageHidden={savedValues.PluginUsageHidden}
+              savedChannelBillingExpr={savedValues.ChannelBillingExpr}
+              savedChannelReferenceMedia={savedValues.ChannelReferenceMedia}
               modelPrice={form.watch('ModelPrice')}
               modelRatio={form.watch('ModelRatio')}
               cacheRatio={form.watch('CacheRatio')}
@@ -332,6 +336,8 @@ export const ModelRatioForm = memo(function ModelRatioForm({
               billingExpr={form.watch('BillingExpr')}
               pluginBillingExpr={form.watch('PluginBillingExpr')}
               pluginUsageHidden={form.watch('PluginUsageHidden')}
+              channelBillingExpr={form.watch('ChannelBillingExpr')}
+              channelReferenceMedia={form.watch('ChannelReferenceMedia')}
               candidateModelNames={
                 isUnsetVariant ? enabledModelsQuery.data?.data : undefined
               }
@@ -347,6 +353,8 @@ export const ModelRatioForm = memo(function ModelRatioForm({
                   'billing_setting.billing_expr': 'BillingExpr',
                   'billing_setting.plugin_billing_expr': 'PluginBillingExpr',
                   'billing_setting.plugin_usage_hidden': 'PluginUsageHidden',
+                  'billing_setting.channel_billing_expr': 'ChannelBillingExpr',
+                  'billing_setting.channel_reference_media': 'ChannelReferenceMedia',
                 }
                 const formField =
                   fieldMap[field] || (field as keyof ModelFormValues)

@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { describe, expect, it } from 'vitest'
+import { usesTaskModelPricing } from '@/features/system-settings/models/model-pricing-core'
 
 import { buildPricingChanges, type ModelPricingConfig } from '../api'
 import {
@@ -28,6 +29,25 @@ import {
 } from '../pricing'
 
 describe('shared model pricing', () => {
+  it('round-trips channel prices and material rules without copying them to another model', () => {
+    const options = pricingOptions({
+      ChannelBillingExpr: '{"1::meaicc::video":"tier(\\"base\\", 1)","2::meaicc::target":"tier(\\"base\\", 2)"}',
+      ChannelReferenceMedia: '{"1::meaicc::video":{"720p":{"image":{"enabled":false,"maxCount":0}}}}',
+    })
+    const values = { 'billing_setting.channel_billing_expr': { '1::meaicc': 'tier("base", 1)' }, 'billing_setting.channel_reference_media': { '1::meaicc': { '720p': { image: { enabled: false, maxCount: 0 } } } } }
+    const row = pricingRow('video', values)
+    expect(pricingFromDraft(row)).toMatchObject(values)
+    const after = applyPricingDraft(options, row, ['video', 'target'])
+    expect(JSON.parse(after['billing_setting.channel_billing_expr'])).toEqual({ '1::meaicc::video': 'tier("base", 1)', '2::meaicc::target': 'tier("base", 2)' })
+    expect(JSON.parse(after['billing_setting.channel_reference_media'])).toEqual(JSON.parse(options['billing_setting.channel_reference_media']))
+  })
+  it('recognizes constant task pricing when every provider has an override without changing ordinary pricing', () => {
+    const schema = { seconds: { type: 'number' as const, unit: 'second' as const } }
+    const variants = [{ plugin_key: 'meaicc', plugin_name: 'meaicc', usage_schema: schema, configured: '1', effective: '1', compatible: true }]
+    const data = { name: 'video', billingMode: 'tiered_expr' as const, pluginBillingExpr: { meaicc: '1' } }
+    expect(usesTaskModelPricing({ ...data, billingExpr: 'tier("base", 0.5)' }, schema, variants)).toBe(true)
+    expect(usesTaskModelPricing({ ...data, billingExpr: 'tier("base", p * 2 + c * 8)' }, schema, variants)).toBe(false)
+  })
   it('preserves explicit zero prices and cache-write configuration', () => {
     expect(
       pricingFromDraft({

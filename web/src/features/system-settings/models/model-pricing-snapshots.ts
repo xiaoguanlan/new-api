@@ -39,9 +39,13 @@ export type ModelPricingSnapshotInput = {
   billingExpr: string
   pluginBillingExpr?: string
   pluginUsageHidden?: string
+  channelBillingExpr?: string
+  channelReferenceMedia?: string
 }
 
 export type ModelPricingSnapshot = {
+  channelBillingExpr?: import('./model-pricing-core').ModelRatioData['channelBillingExpr']
+  channelReferenceMedia?: import('./model-pricing-core').ModelRatioData['channelReferenceMedia']
   pluginBillingExpr?: Record<string, string>
   pluginUsageHidden?: Record<string, ModelUsageHidden>
   name: string
@@ -174,6 +178,8 @@ export const buildModelSnapshots = ({
   billingExpr,
   pluginBillingExpr = '{}',
   pluginUsageHidden = '{}',
+  channelBillingExpr = '{}',
+  channelReferenceMedia = '{}',
 }: ModelPricingSnapshotInput): ModelPricingSnapshot[] => {
   const priceMap = safeJsonParse<Record<string, number>>(modelPrice, {
     fallback: {},
@@ -247,7 +253,21 @@ export const buildModelSnapshots = ({
       [plugin]: normalizeUsageHidden(hidden),
     })
   }
+  const channelExpressions = safeJsonParse<Record<string, string>>(channelBillingExpr, { fallback: {} })
+  const channelMedia = safeJsonParse<Record<string, NonNullable<ModelPricingSnapshot['channelReferenceMedia']>[string]>>(channelReferenceMedia, { fallback: {} })
+  const channelExpressionsByModel = new Map<string, NonNullable<ModelPricingSnapshot['channelBillingExpr']>>()
+  const channelMediaByModel = new Map<string, NonNullable<ModelPricingSnapshot['channelReferenceMedia']>>()
+  for (const [key, value] of Object.entries(channelExpressions)) {
+    const parts = /^([1-9]\d*::meaicc)::(.+)$/.exec(key)
+    if (parts) channelExpressionsByModel.set(parts[2], { ...channelExpressionsByModel.get(parts[2]), [parts[1]]: value })
+  }
+  for (const [key, value] of Object.entries(channelMedia)) {
+    const parts = /^([1-9]\d*::meaicc)::(.+)$/.exec(key)
+    if (parts) channelMediaByModel.set(parts[2], { ...channelMediaByModel.get(parts[2]), [parts[1]]: value })
+  }
   const modelNames = new Set([
+    ...channelExpressionsByModel.keys(),
+    ...channelMediaByModel.keys(),
     ...pluginExpressionsByModel.keys(),
     ...pluginHiddenByModel.keys(),
     ...Object.keys(priceMap),
@@ -281,6 +301,8 @@ export const buildModelSnapshots = ({
         name,
         pluginBillingExpr: pluginExpressionsByModel.get(name),
         pluginUsageHidden: pluginHiddenByModel.get(name),
+        channelBillingExpr: channelExpressionsByModel.get(name),
+        channelReferenceMedia: channelMediaByModel.get(name),
         billingMode: 'tiered_expr',
         billingExpr: pureExpr,
         requestRuleExpr,
@@ -300,6 +322,8 @@ export const buildModelSnapshots = ({
       name,
       pluginBillingExpr: pluginExpressionsByModel.get(name),
       pluginUsageHidden: pluginHiddenByModel.get(name),
+      channelBillingExpr: channelExpressionsByModel.get(name),
+      channelReferenceMedia: channelMediaByModel.get(name),
       price,
       ratio,
       cacheRatio: cache,
@@ -325,6 +349,8 @@ export const buildModelSnapshots = ({
 export const getSnapshotSignature = (snapshot?: ModelPricingSnapshot) => {
   if (!snapshot) return ''
   return JSON.stringify({
+    channelBillingExpr: snapshot.channelBillingExpr ?? {},
+    channelReferenceMedia: snapshot.channelReferenceMedia ?? {},
     price: snapshot.price || '',
     ratio: snapshot.ratio || '',
     cacheRatio: snapshot.cacheRatio || '',

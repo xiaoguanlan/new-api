@@ -30,10 +30,12 @@ import {
   Sparkles,
   Timer,
 } from 'lucide-react'
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { CopyButton } from '@/components/copy-button'
+import { EmptyState } from '@/components/empty-state'
+import { Combobox } from '@/components/ui/combobox'
 import { StaticDataTable } from '@/components/data-table'
 import { sideDrawerContentClassName } from '@/components/drawer-layout'
 import { GroupBadge } from '@/components/group-badge'
@@ -1189,7 +1191,7 @@ function ProviderGroupPricingSection(
     })
     const formattedPricesByGroup = new Map(
       availableGroups.map((group) => {
-        const ratio = props.groupRatio[group] || 1
+        const ratio = props.groupRatio[group] ?? 1
         return [
           group,
           getDynamicFormattedPricesByTier(dynamicTiers, {
@@ -1212,7 +1214,7 @@ function ProviderGroupPricingSection(
         <AutoGroupChain model={props.model} autoGroups={props.autoGroups} />
         <div className='space-y-3'>
           {availableGroups.map((group) => {
-            const ratio = props.groupRatio[group] || 1
+            const ratio = props.groupRatio[group] ?? 1
             const formattedPricesByTier =
               formattedPricesByGroup.get(group) ??
               new Map<DynamicPricingTier, Map<string, string>>()
@@ -1418,7 +1420,7 @@ function ProviderGroupPricingSection(
             header: t('Ratio'),
             className: thClass,
             cellClassName: 'text-muted-foreground py-2.5 font-mono',
-            cell: (group) => `${props.groupRatio[group] || 1}x`,
+            cell: (group) => `${props.groupRatio[group] ?? 1}x`,
           },
           ...(isTokenBased
             ? [
@@ -1492,6 +1494,35 @@ export interface ModelDetailsContentProps {
 
 export function ModelDetailsContent(props: ModelDetailsContentProps) {
   const { t } = useTranslation()
+  const [groupChoice, setGroupChoice] = useState('')
+  const [channelChoice, setChannelChoice] = useState('')
+  if (!props.model.has_channel_pricing && !props.model.channel_pricing?.length) return <SelectedModelDetailsContent {...props} />
+  const groups = Object.keys(props.usableGroup).filter((group) => props.model.enable_groups.includes(group) || props.model.enable_groups.includes('all'))
+  const group = groups.includes(groupChoice) ? groupChoice : groups[0] ?? ''
+  const channels = (props.model.channel_pricing ?? []).filter((channel) => channel.enable_groups.includes(group))
+  const hasOther = props.model.other_channel_groups?.includes(group)
+  const selected = channels.find((channel) => String(channel.channel_id) === channelChoice)
+  const channel = selected ?? (hasOther && channelChoice === '__other__' ? undefined : channels[0])
+  let model = props.model
+  if (channel) {
+    model = { ...props.model, billing_expr: channel.billing_expr, billing_mode: channel.billing_mode, billing_usage_schema: channel.billing_usage_schema, billing_usage_examples: undefined, billing_plugin_variants: undefined, request_parameters: channel.request_parameters, enable_groups: [group], group_ratio: { [group]: props.groupRatio[group] ?? 1 }, model_resolutions: channel.resolutions.map((row) => ({ ...row, plugin_key: 'meaicc', plugin_name: channel.channel_name })) }
+  } else if (hasOther) {
+    model = { ...props.model, enable_groups: [group], billing_plugin_variants: props.model.billing_plugin_variants?.filter((variant) => variant.plugin_key !== 'meaicc'), model_resolutions: props.model.model_resolutions?.filter((row) => row.plugin_key !== 'meaicc') }
+    const other = model.billing_plugin_variants?.[0]
+    model.billing_usage_schema = other?.billing_usage_schema
+    model.request_parameters = undefined
+  }
+  return <div className='space-y-4'>
+    <div className='grid gap-3 sm:grid-cols-2'>
+      <Combobox aria-label={t('Group')} value={group} options={groups.map((value) => ({ value, label: props.usableGroup[value]?.desc || value }))} onValueChange={(value) => { setGroupChoice(value ?? ''); setChannelChoice('') }} />
+      {(channels.length > 1 || hasOther) ? <Combobox aria-label={t('Channel')} value={channel ? String(channel.channel_id) : '__other__'} options={[...channels.map((item) => ({ value: String(item.channel_id), label: item.channel_name })), ...(hasOther ? [{ value: '__other__', label: t('Other providers') }] : [])]} onValueChange={(value) => setChannelChoice(value ?? '')} /> : channel ? <p className='self-center text-sm'>{t('Channel')}: {channel.channel_name}</p> : null}
+    </div>
+    {channel || hasOther ? <SelectedModelDetailsContent key={`${props.model.model_name}:${group}:${channel?.channel_id ?? 'other'}`} {...props} model={model} usableGroup={group ? { [group]: props.usableGroup[group] } : {}} selectedChannel={Boolean(channel)} /> : <EmptyState title={t('No available channels in this group')} />}
+  </div>
+}
+
+function SelectedModelDetailsContent(props: ModelDetailsContentProps & { selectedChannel?: boolean }) {
+  const { t } = useTranslation()
   const showRechargePrice = props.showRechargePrice ?? false
 
   const isDynamic =
@@ -1535,7 +1566,7 @@ export function ModelDetailsContent(props: ModelDetailsContentProps) {
 
           <section className='bg-card/60 space-y-5 rounded-xl border p-4 shadow-sm'>
             <SectionTitle>{t('Pricing')}</SectionTitle>
-            {showBasePrices && (
+            {showBasePrices && !props.selectedChannel && (
               <PriceSection
                 model={props.model}
                 priceRate={props.priceRate}
@@ -1544,7 +1575,7 @@ export function ModelDetailsContent(props: ModelDetailsContentProps) {
                 showRechargePrice={showRechargePrice}
               />
             )}
-            {isDynamic && !simpleTaskPricing && (
+            {isDynamic && !simpleTaskPricing && !props.selectedChannel && (
               <DynamicPricingBreakdown
                 billingExpr={props.model.billing_expr}
                 usageSchema={props.model.billing_usage_schema}

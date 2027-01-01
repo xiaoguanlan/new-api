@@ -1,10 +1,12 @@
 package billing_setting
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"math"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
@@ -18,15 +20,17 @@ import (
 )
 
 const (
-	BillingModeRatio        = "ratio"
-	BillingModeTieredExpr   = "tiered_expr"
-	BillingModeField        = "billing_mode"
-	BillingExprField        = "billing_expr"
-	PluginBillingExprOption = "billing_setting.plugin_billing_expr"
-	PluginUsageHiddenOption = "billing_setting.plugin_usage_hidden"
-	UsageHiddenStateHidden  = "hidden"
-	UsageHiddenStateDeleted = "deleted"
-	maxTaskExprSmokeTests   = 64
+	BillingModeRatio            = "ratio"
+	BillingModeTieredExpr       = "tiered_expr"
+	BillingModeField            = "billing_mode"
+	BillingExprField            = "billing_expr"
+	PluginBillingExprOption     = "billing_setting.plugin_billing_expr"
+	PluginUsageHiddenOption     = "billing_setting.plugin_usage_hidden"
+	ChannelBillingExprOption    = "billing_setting.channel_billing_expr"
+	ChannelReferenceMediaOption = "billing_setting.channel_reference_media"
+	UsageHiddenStateHidden      = "hidden"
+	UsageHiddenStateDeleted     = "deleted"
+	maxTaskExprSmokeTests       = 64
 )
 
 // BillingSetting is managed by config.GlobalConfig.Register.
@@ -39,17 +43,21 @@ const (
 // editor ("deleted"). Both states reject requests because a plugin may keep
 // accepting a value the administrator took off the price table.
 type BillingSetting struct {
-	BillingMode       map[string]string                       `json:"billing_mode"`
-	BillingExpr       map[string]string                       `json:"billing_expr"`
-	PluginBillingExpr map[string]string                       `json:"plugin_billing_expr"`
-	PluginUsageHidden map[string]map[string]map[string]string `json:"plugin_usage_hidden"`
+	ChannelBillingExpr    map[string]string                       `json:"channel_billing_expr"`
+	ChannelReferenceMedia map[string]map[string]any               `json:"channel_reference_media"`
+	BillingMode           map[string]string                       `json:"billing_mode"`
+	BillingExpr           map[string]string                       `json:"billing_expr"`
+	PluginBillingExpr     map[string]string                       `json:"plugin_billing_expr"`
+	PluginUsageHidden     map[string]map[string]map[string]string `json:"plugin_usage_hidden"`
 }
 
 var billingSetting = BillingSetting{
-	BillingMode:       make(map[string]string),
-	BillingExpr:       make(map[string]string),
-	PluginBillingExpr: make(map[string]string),
-	PluginUsageHidden: make(map[string]map[string]map[string]string),
+	ChannelBillingExpr:    make(map[string]string),
+	ChannelReferenceMedia: make(map[string]map[string]any),
+	BillingMode:           make(map[string]string),
+	BillingExpr:           make(map[string]string),
+	PluginBillingExpr:     make(map[string]string),
+	PluginUsageHidden:     make(map[string]map[string]map[string]string),
 }
 
 func init() {
@@ -186,6 +194,128 @@ func ResolveTaskBillingExpr(pluginKey, model, mappedModel string) (string, bool)
 		return expression, ok && strings.TrimSpace(expression) != ""
 	}
 	return "", false
+}
+
+// Channel keys are separate from provider keys; model names may contain ::.
+func ChannelPricingKey(channelID int, pluginKey, model string) string {
+	return strconv.Itoa(channelID) + "::" + pluginKey + "::" + model
+}
+
+func SplitChannelPricingKey(key string) (int, string, string, bool) {
+	id, rest, ok := strings.Cut(key, "::")
+	channelID, err := strconv.Atoi(id)
+	plugin, model, valid := SplitPluginBillingExprKey(rest)
+	return channelID, plugin, model, ok && err == nil && channelID > 0 && strconv.Itoa(channelID) == id && valid
+}
+
+func ResolveChannelTaskBillingExpr(channelID int, pluginKey, model, mappedModel string) (string, bool) {
+	if channelID > 0 && pluginKey == "meaicc" {
+		for _, name := range []string{model, mappedModel} {
+			if expression, ok := billingSetting.ChannelBillingExpr[ChannelPricingKey(channelID, pluginKey, name)]; ok {
+				return expression, true
+			}
+		}
+	}
+	return ResolveTaskBillingExpr(pluginKey, model, mappedModel)
+}
+
+func GetChannelReferenceMedia(channelID int, model, mappedModel string) map[string]any {
+	for _, name := range []string{model, mappedModel} {
+		if rules, ok := billingSetting.ChannelReferenceMedia[ChannelPricingKey(channelID, "meaicc", name)]; ok {
+			return rules
+		}
+	}
+	return nil
+}
+
+// ApplyMeaiccReferenceMedia overlays only this model's resolution rules onto a
+// private settings copy. The same copy is used by submission and persisted for
+// completion, so later configuration edits cannot change an in-flight task.
+func ApplyMeaiccReferenceMedia(plugin *jsplugin.LoadedPlugin, model, mappedModel string, overrides map[string]any) (*jsplugin.LoadedPlugin, error) {
+	if plugin == nil || plugin.Meta.Key != "meaicc" || len(overrides) == 0 {
+		return plugin, nil
+	}
+	if len(overrides) > 64 { return nil, fmt.Errorf("at most 64 resolution reference overrides are allowed") }
+	seen := map[string]bool{}
+	for resolution := range overrides {
+		folded := strings.ToLower(resolution)
+		if seen[folded] { return nil, fmt.Errorf("duplicate resolution reference override") }
+		seen[folded] = true
+	}
+	encoded, err := common.Marshal(plugin.Settings)
+	if err != nil {
+		return nil, err
+	}
+	var settings map[string]any
+	if err = common.Unmarshal(encoded, &settings); err != nil {
+		return nil, err
+	}
+	matched := map[string]bool{}
+	for _, field := range []string{"families", "models"} {
+		rows, _ := settings[field].([]any)
+		for _, raw := range rows {
+			row, _ := raw.(map[string]any)
+			name, _ := row["name"].(string)
+			if !strings.EqualFold(name, model) && !strings.EqualFold(name, mappedModel) {
+				continue
+			}
+			tiers, _ := row["tiers"].([]any)
+			if field == "models" {
+				tiers = []any{row}
+			}
+			for _, value := range tiers {
+				tier, _ := value.(map[string]any)
+				resolution, _ := tier["resolution"].(string)
+				if field == "models" && resolution == "" {
+					options := plugin.Meta.ResolutionsForModel(name)
+					if len(options) == 1 { resolution = options[0].Resolution }
+				}
+				for key, rules := range overrides {
+					if !strings.EqualFold(key, resolution) {
+						continue
+					}
+					own, ok := rules.(map[string]any)
+					if !ok {
+						return nil, fmt.Errorf("reference material rules must be an object")
+					}
+					previous, _ := tier["reference_media"].(map[string]any)
+					merged := maps.Clone(previous)
+					if merged == nil {
+						merged = map[string]any{}
+					}
+					for kind, rawRule := range own {
+						rule, ok := rawRule.(map[string]any)
+						if !ok {
+							return nil, fmt.Errorf("reference material limits must be an object")
+						}
+						base, _ := merged[kind].(map[string]any)
+						combined := maps.Clone(base)
+						if combined == nil {
+							combined = map[string]any{}
+						}
+						maps.Copy(combined, rule)
+						merged[kind] = combined
+					}
+					tier["reference_media"] = merged
+					matched[key] = true
+				}
+			}
+		}
+	}
+	for resolution := range overrides {
+		if !matched[resolution] {
+			return nil, fmt.Errorf("resolution %q is unavailable for this channel", resolution)
+		}
+	}
+	if err = jsplugin.ValidateSettings(plugin.Meta.Settings, settings); err != nil {
+		return nil, err
+	}
+	if _, err = plugin.Engine.Call(context.Background(), "applySettings", settings); err != nil {
+		return nil, err
+	}
+	copy := *plugin
+	copy.Settings = settings
+	return &copy, nil
 }
 
 // TaskExprCompatible checks the schema contract even for usage references in

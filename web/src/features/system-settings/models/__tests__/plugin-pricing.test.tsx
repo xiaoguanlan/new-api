@@ -39,8 +39,46 @@ import {
   type ModelRatioData,
 } from '../model-pricing-sheet'
 import { TaskPluginPricingEditor } from '../task-plugin-pricing-editor'
+import { MeaiccChannelPricingEditor } from '../meaicc-channel-pricing-editor'
+import { useState } from 'react'
+import type { ResolutionReferenceMedia, PricingChannel } from '@/features/pricing/types'
 
 let client: QueryClient | undefined
+
+function ChannelDraftFixture(props: { onSave: (value: unknown) => void }) {
+  const [expressions, setExpressions] = useState<Record<string, string>>({})
+  const [media, setMedia] = useState<Record<string, ResolutionReferenceMedia>>({})
+  const channels: PricingChannel[] = [1, 2].map((id) => ({ channel_id: id, channel_name: `Channel ${id}`, enable_groups: ['default'], billing_mode: 'tiered_expr', billing_expr: '', billing_usage_schema: { seconds: { type: 'number', unit: 'second' }, resolution: { enum: ['720p'] } }, resolutions: [{ resolution: '720p', enabled: true, reference_media: { image: { enabled: true, maxCount: 3 } } }], reference_media_schema: { type: 'object', fields: { image: { type: 'object', fields: { enabled: { type: 'boolean', description: { en: 'Allow reference material' } }, maxCount: { type: 'number', minimum: 0, maximum: 128, description: { en: 'Maximum material count' } } } } } } }))
+  return <><MeaiccChannelPricingEditor channels={channels} expressions={expressions} media={media} onExpressionChange={(key, value) => setExpressions((current) => ({ ...current, [key]: value ?? '' }))} onMediaChange={(key, value) => setMedia((current) => ({ ...current, [key]: value }))} inheritedExpression='tier("base", 0.5 + u("seconds") * 0.1)' currency={USD_PRICING_CURRENCY}><p>Global pricing editor</p></MeaiccChannelPricingEditor><button onClick={() => props.onSave({ expressions, media })}>Save draft</button></>
+}
+
+it('keeps channel material drafts across channel switches and saves explicit zero limits', async () => {
+  const save = vi.fn()
+  render(<ChannelDraftFixture onSave={save} />)
+  const user = userEvent.setup()
+  await user.click(screen.getByRole('combobox', { name: 'Channel' }))
+  await user.click(screen.getByRole('option', { name: 'Channel 1' }))
+  await user.click(screen.getByRole('button', { name: 'Reference material settings: 720p' }))
+  const count = screen.getByRole('spinbutton', { name: 'Maximum material count' })
+  expect(count).toHaveAttribute('placeholder', '3')
+  await user.type(count, '0')
+  await user.click(screen.getByRole('button', { name: 'Enabled' }))
+  await user.click(screen.getByRole('button', { name: 'Done' }))
+  await user.click(screen.getByRole('combobox', { name: 'Channel' }))
+  await user.click(screen.getByRole('option', { name: 'Channel 2' }))
+  await user.click(screen.getByRole('button', { name: 'Reference material settings: 720p' }))
+  expect(screen.getByRole('spinbutton', { name: 'Maximum material count' })).toHaveValue(null)
+  await user.click(screen.getByRole('button', { name: 'Done' }))
+  await user.click(screen.getByRole('combobox', { name: 'Channel' }))
+  await user.click(screen.getByRole('option', { name: 'Channel 1' }))
+  await user.click(screen.getByRole('button', { name: 'Reference material settings: 720p' }))
+  expect(screen.getByRole('spinbutton', { name: 'Maximum material count' })).toHaveValue(0)
+  expect(screen.getByRole('button', { name: 'Disabled' })).toHaveAttribute('aria-pressed', 'false')
+  await user.click(screen.getByRole('button', { name: 'Done' }))
+  expect(save).not.toHaveBeenCalled()
+  await user.click(screen.getByRole('button', { name: 'Save draft' }))
+  expect(save).toHaveBeenCalledWith({ expressions: {}, media: { '1::meaicc': { '720p': { image: { maxCount: 0, enabled: false } } } } })
+})
 
 afterEach(() => {
   client?.clear()

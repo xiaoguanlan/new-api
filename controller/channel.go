@@ -564,11 +564,11 @@ func validateChannel(channel *model.Channel, isAdd bool) error {
 		if (channel.Type != constant.ChannelTypeNewAPI && channel.Type != constant.ChannelTypeTaskPlugin) || !setting.BindsTaskPlugin(key) {
 			return fmt.Errorf("channel is not bound to this task plugin")
 		}
-		base, ok := jsplugin.DefaultRegistry.BasePlugin(key)
+		_, ok := jsplugin.DefaultRegistry.BasePlugin(key)
 		if !ok {
 			return fmt.Errorf("task plugin %q is not registered", key)
 		}
-		if err := jsplugin.ValidatePluginSettings(base, values); err != nil {
+		if _, err := jsplugin.DefaultRegistry.ValidateChannelSettingsChange(key, channel.Id, values, false); err != nil {
 			return err
 		}
 	}

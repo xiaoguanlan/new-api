@@ -47,7 +47,6 @@ import { getChannels } from '@/features/channels/api'
 import { parseChannelSettings } from '@/features/channels/lib/channel-utils'
 import { formatTimestamp } from '@/lib/format'
 import { handleServerError } from '@/lib/handle-server-error'
-import { resolveLocalizedText } from '@/lib/localized-text'
 
 import {
   fetchTaskPluginUpstreamModels,
@@ -66,11 +65,12 @@ import {
   type TierEntry,
 } from '../lib/model-catalog'
 import type {
-  TaskPluginSettingsField,
   TaskPluginSettingsView,
   TaskPluginUpstreamModel,
 } from '../types'
 import { ModelUpdatePreview } from './model-update-preview'
+
+import { SettingsScalarField } from './settings-scalar-field'
 
 type TaskPluginSettingsPanelProps = {
   pluginKey: string
@@ -215,13 +215,6 @@ function toFamilies(entries: FamilyEntry[]): Record<string, unknown>[] {
     }))
 }
 
-function fieldLabel(
-  field: TaskPluginSettingsField,
-  name: string,
-  language: string
-): string {
-  return resolveLocalizedText(field.description, language || 'en') || name
-}
 
 export function TaskPluginSettingsPanel(props: TaskPluginSettingsPanelProps) {
   const { t } = useTranslation()
@@ -1230,87 +1223,6 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView; onDirty
   )
 }
 
-function SettingsScalarField(props: {
-  name: string
-  field: TaskPluginSettingsField
-  value: unknown
-  onChange: (value: unknown) => void
-  inherited?: unknown
-}) {
-  const { t, i18n } = useTranslation()
-  const label = fieldLabel(props.field, props.name, i18n.language)
-  const inherited = props.inherited && typeof props.inherited === 'object' ? props.inherited as Record<string, unknown> : {}
-  if (props.field.type === 'object') {
-    const value = props.value && typeof props.value === 'object' ? props.value as Record<string, unknown> : {}
-    return <fieldset className='space-y-3 rounded-lg border p-3'>
-      <legend className='px-1 text-sm font-medium'>{label}</legend>
-      {Object.entries(props.field.fields ?? {}).map(([name, field]) => <SettingsScalarField key={name} name={name} field={field} value={value[name]} inherited={inherited[name]} onChange={(next) => props.onChange({ ...value, [name]: next })} />)}
-    </fieldset>
-  }
-  if (props.field.type === 'boolean') {
-    const checked = (props.value ?? props.inherited ?? props.field.default) === true
-    return (
-      <div className='flex items-center justify-between gap-2'>
-        <Label>{label}</Label>
-        <Button
-          type='button'
-          variant={checked ? 'secondary' : 'ghost'}
-          size='sm'
-          aria-pressed={checked}
-          onClick={() => props.onChange(!checked)}
-        >
-          {checked ? t('Enabled') : t('Disabled')}
-        </Button>
-      </div>
-    )
-  }
-  if (props.field.type === 'enum') {
-    return (
-      <div className='space-y-1'>
-        <Label>{label}</Label>
-        <Combobox
-          options={(props.field.enum ?? []).map((value) => ({
-            value,
-            label: value,
-          }))}
-          value={typeof props.value === 'string' ? props.value : ''}
-          onValueChange={(value) => props.onChange(value ?? '')}
-          aria-label={label}
-        />
-      </div>
-    )
-  }
-  if (props.field.type === 'number') {
-    return (
-      <div className='space-y-1'>
-        <Label>{label}</Label>
-        <Input
-          type='number'
-          aria-label={label}
-          min={props.field.minimum}
-          max={props.field.maximum}
-          value={typeof props.value === 'number' ? String(props.value) : ''}
-          placeholder={String(props.inherited ?? props.field.default ?? '')}
-          onChange={(event) => {
-            const text = event.target.value.trim()
-            props.onChange(text === '' ? undefined : Number(text))
-          }}
-        />
-      </div>
-    )
-  }
-  return (
-    <div className='space-y-1'>
-      <Label>{label}</Label>
-      <Input
-        aria-label={label}
-        value={typeof props.value === 'string' ? props.value : ''}
-        maxLength={props.field.maxLength}
-        onChange={(event) => props.onChange(event.target.value)}
-      />
-    </div>
-  )
-}
 
 function MappingCells(props: {
   options: { value: string; label: string; description: string }[]

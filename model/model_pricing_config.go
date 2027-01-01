@@ -34,6 +34,7 @@ type ModelPricingChange struct {
 }
 
 type ModelPricingEntry struct {
+	ChannelVariants []PricingChannel `json:"channel_variants,omitempty"`
 	ModelPricingDescription
 	PluginVariants []ModelPricingPluginVariant          `json:"plugin_variants,omitempty"`
 	ModelName      string                               `json:"model_name"`
@@ -73,6 +74,7 @@ var modelPricingOptionKeys = []string{
 	"CreateCacheRatio", "ImageRatio", "ModelPrice", "ModelRatio",
 	"billing_setting.billing_expr", "billing_setting.billing_mode",
 	billing_setting.PluginBillingExprOption, billing_setting.PluginUsageHiddenOption,
+	billing_setting.ChannelBillingExprOption, billing_setting.ChannelReferenceMediaOption,
 }
 
 // isPluginScopedPricingOption reports whether an option stores one entry per
@@ -80,7 +82,15 @@ var modelPricingOptionKeys = []string{
 // inside one model's draft.
 func isPluginScopedPricingOption(key string) bool {
 	return key == billing_setting.PluginBillingExprOption ||
-		key == billing_setting.PluginUsageHiddenOption
+		key == billing_setting.PluginUsageHiddenOption || key == billing_setting.ChannelBillingExprOption || key == billing_setting.ChannelReferenceMediaOption
+}
+
+func splitScopedPricingKey(option, key string) (scope, model string, ok bool) {
+	if option == billing_setting.ChannelBillingExprOption || option == billing_setting.ChannelReferenceMediaOption {
+		id, plugin, name, valid := billing_setting.SplitChannelPricingKey(key)
+		return fmt.Sprintf("%d::%s", id, plugin), name, valid
+	}
+	return billing_setting.SplitPluginBillingExprKey(key)
 }
 
 var modelPricingMutationMu sync.Mutex
@@ -142,7 +152,7 @@ func modelPricingValues(values map[string]map[string]any, name string) PricingVa
 		if isPluginScopedPricingOption(key) {
 			variants := make(map[string]any)
 			for variant, value := range values[key] {
-				if plugin, model, ok := billing_setting.SplitPluginBillingExprKey(variant); ok && model == name {
+				if plugin, model, ok := splitScopedPricingKey(key, variant); ok && model == name {
 					variants[plugin] = value
 				}
 			}
@@ -193,7 +203,7 @@ func replaceModelPricing(values map[string]map[string]any, name string, draft Pr
 	for _, key := range modelPricingOptionKeys {
 		if isPluginScopedPricingOption(key) {
 			for variant := range values[key] {
-				if _, model, ok := billing_setting.SplitPluginBillingExprKey(variant); ok && model == name {
+				if _, model, ok := splitScopedPricingKey(key, variant); ok && model == name {
 					delete(values[key], variant)
 				}
 			}
@@ -289,7 +299,7 @@ func GetModelPricingSnapshot(names []string) (*ModelPricingSnapshot, error) {
 		for key, entries := range values {
 			for name := range entries {
 				if isPluginScopedPricingOption(key) {
-					_, model, ok := billing_setting.SplitPluginBillingExprKey(name)
+					_, model, ok := splitScopedPricingKey(key, name)
 					if !ok {
 						continue
 					}
@@ -308,11 +318,17 @@ func GetModelPricingSnapshot(names []string) (*ModelPricingSnapshot, error) {
 	sort.Strings(names)
 	result := &ModelPricingSnapshot{Entries: make([]ModelPricingEntry, 0, len(names)), Options: make(map[string]string), EmptyVersion: ModelPricingVersion(PricingValues{})}
 	generation := jsplugin.DefaultRegistry.Generation()
+	channels, err := loadPricingChannels(true)
+	if err != nil { return nil, err }
 	for _, name := range names {
 		configured := modelPricingValues(values, name)
 		entry := ModelPricingEntry{ModelName: name, Version: ModelPricingVersion(configured), Configured: configured,
 			ModelPricingDescription: ModelPricingDescription{Effective: effectiveModelPricing(values, name)}}
 		entry.CacheWriteMode = ResolveCacheWriteMode(name, configured)
+		entry.ChannelVariants, err = modelChannelPricing(name, values, true, channels, nil)
+		if err != nil {
+			return nil, err
+		}
 		entry.BillingDetails = ResolveLegacyBillingDetails(name, entry.Effective, configured)
 		if plugin, ok := generation.GetByModel(name); ok {
 			entry.UsageSchema, _ = plugin.Meta.UsageForModel(name)
@@ -322,6 +338,9 @@ func GetModelPricingSnapshot(names []string) (*ModelPricingSnapshot, error) {
 			}
 		}
 		plugins := generation.PluginsByModel(name)
+		if len(plugins) == 0 && len(entry.ChannelVariants) > 0 {
+			if plugin, ok := generation.Get("meaicc"); ok { plugins = append(plugins, plugin) }
+		}
 		configuredVariants, _ := configured[billing_setting.PluginBillingExprOption].(map[string]any)
 		configuredHidden, _ := configured[billing_setting.PluginUsageHiddenOption].(map[string]any)
 		if len(plugins) > 0 || len(configuredVariants) > 0 {
@@ -336,7 +355,7 @@ func GetModelPricingSnapshot(names []string) (*ModelPricingSnapshot, error) {
 				configuredValue, overridden := configuredVariants[key]
 				configuredExpr, _ := configuredValue.(string)
 				plugin, exists := generation.Get(key)
-				if !exists || !slices.Contains(plugin.Meta.Models, name) {
+				if !exists || (!slices.Contains(plugin.Meta.Models, name) && !(key == "meaicc" && len(entry.ChannelVariants) > 0)) {
 					variant := ModelPricingPluginVariant{
 						PluginKey: key, PluginName: key, Configured: configuredExpr,
 						UsageSchema: map[string]jsplugin.UsageFieldSchema{}, Stale: true,
@@ -350,6 +369,7 @@ func GetModelPricingSnapshot(names []string) (*ModelPricingSnapshot, error) {
 					continue
 				}
 				schema, examples := plugin.Meta.UsageForModel(name)
+				if key == "meaicc" && !slices.Contains(plugin.Meta.Models, name) { schema = entry.UsageSchema }
 				if schema == nil {
 					schema = map[string]jsplugin.UsageFieldSchema{}
 				}
@@ -463,7 +483,9 @@ func validatePluginUsageHidden(name string, value any, previous map[string]any, 
 
 // Writes pass the locked database snapshot here, so allowing an unchanged stale
 // override cannot bypass validation through an out-of-date process-local cache.
-func validateModelPricing(name string, values, previous PricingValues) error {
+func validateModelPricing(name string, values, previous PricingValues, databases ...*gorm.DB) error {
+	db := DB
+	if len(databases) > 0 { db = databases[0] }
 	if strings.TrimSpace(name) == "" {
 		return errors.New("model name is required")
 	}
@@ -501,6 +523,12 @@ func validateModelPricing(name string, values, previous PricingValues) error {
 	}
 	previousHidden, _ := previous[billing_setting.PluginUsageHiddenOption].(map[string]any)
 	for key, value := range values {
+		if key == billing_setting.ChannelBillingExprOption || key == billing_setting.ChannelReferenceMediaOption {
+			if err := validateChannelModelPricing(db, name, key, value, previous[key], generation); err != nil {
+				return err
+			}
+			continue
+		}
 		if key == billing_setting.PluginBillingExprOption {
 			continue
 		}
@@ -595,7 +623,7 @@ func UpdateModelPricing(changes []ModelPricingChange) error {
 			return ErrModelPricingConflict
 		}
 	}
-	return mutateModelPricingOptions(func(_ *gorm.DB, values map[string]map[string]any) error {
+	return mutateModelPricingOptions(func(tx *gorm.DB, values map[string]map[string]any) error {
 		defaults := defaultPricingMaps()
 		for _, change := range changes {
 			previous := modelPricingValues(values, change.ModelName)
@@ -605,8 +633,15 @@ func UpdateModelPricing(changes []ModelPricingChange) error {
 			pricing := change.Pricing
 			if change.Reset {
 				pricing = modelPricingValues(defaults, change.ModelName)
+			} else {
+				pricing = maps.Clone(pricing)
+				// Older editors do not know these scoped fields. Explicit empty
+				// objects clear them; omission preserves existing channel prices.
+				for _, key := range []string{billing_setting.ChannelBillingExprOption, billing_setting.ChannelReferenceMediaOption} {
+					if _, exists := pricing[key]; !exists && previous[key] != nil { pricing[key] = previous[key] }
+				}
 			}
-			if err := validateModelPricing(change.ModelName, pricing, previous); err != nil {
+			if err := validateModelPricing(change.ModelName, pricing, previous, tx); err != nil {
 				return err
 			}
 			replaceModelPricing(values, change.ModelName, pricing)
@@ -618,7 +653,7 @@ func UpdateModelPricing(changes []ModelPricingChange) error {
 // UpdateModelPricingOptions keeps legacy single-option callers on the same
 // locking, validation and transaction path as the model-level API.
 func UpdateModelPricingOptions(updates map[string]string) error {
-	return mutateModelPricingOptions(func(_ *gorm.DB, values map[string]map[string]any) error {
+	return mutateModelPricingOptions(func(tx *gorm.DB, values map[string]map[string]any) error {
 		previous := maps.Clone(values)
 		names := make(map[string]bool)
 		for key, raw := range updates {
@@ -635,7 +670,7 @@ func UpdateModelPricingOptions(updates map[string]string) error {
 			for _, entriesForKey := range []map[string]any{values[key], entries} {
 				for name := range entriesForKey {
 					if isPluginScopedPricingOption(key) {
-						_, model, ok := billing_setting.SplitPluginBillingExprKey(name)
+						_, model, ok := splitScopedPricingKey(key, name)
 						if !ok {
 							return fmt.Errorf("invalid plugin-scoped pricing key: %s", name)
 						}
@@ -647,7 +682,7 @@ func UpdateModelPricingOptions(updates map[string]string) error {
 			values[key] = entries
 		}
 		for name := range names {
-			if err := validateModelPricing(name, modelPricingValues(values, name), modelPricingValues(previous, name)); err != nil {
+			if err := validateModelPricing(name, modelPricingValues(values, name), modelPricingValues(previous, name), tx); err != nil {
 				return err
 			}
 		}

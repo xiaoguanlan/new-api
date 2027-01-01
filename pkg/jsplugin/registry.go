@@ -1225,6 +1225,7 @@ func (r *Registry) validateDerivedPlugin(derived *LoadedPlugin) error {
 	factory := clonePluginMap(r.factory)
 	override := clonePluginMap(r.override)
 	settings := cloneSettingsMap(r.settings)
+	channels := r.channelSettings
 	disabled := make(map[string]struct{}, len(r.disabledFactory))
 	maps.Copy(disabled, r.disabledFactory)
 	r.mu.RUnlock()
@@ -1245,6 +1246,12 @@ func (r *Registry) validateDerivedPlugin(derived *LoadedPlugin) error {
 		if _, exists := layer[key]; exists {
 			layer[key] = derived
 		}
+	}
+	failures := map[string]string{}
+	deriveChannelPlugins(factory, derivedFactory, channels, failures)
+	deriveChannelPlugins(override, derivedOverride, channels, failures)
+	for key, message := range failures {
+		if strings.HasPrefix(key, derived.Meta.Key+"/channel/") { return fmt.Errorf("%s: %s", key, message) }
 	}
 	_, err := buildRoutingGeneration(filterDisabledFactory(derivedFactory, disabled), derivedOverride, 0)
 	return err

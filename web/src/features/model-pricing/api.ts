@@ -29,6 +29,7 @@ import type {
   BillingUsageSchema,
   BillingUsageExample,
   ModelUsageHidden,
+  PricingChannel,
 } from '@/features/pricing/types'
 import { api } from '@/lib/api'
 import { ROLE } from '@/lib/roles'
@@ -65,6 +66,7 @@ export type ModelPricingPluginVariant = {
 }
 
 export type ModelPricingEntry = ModelPricingDescription & {
+  channel_variants?: PricingChannel[]
   plugin_variants?: ModelPricingPluginVariant[]
   model_name: string
   version: string
@@ -202,6 +204,9 @@ export function buildPricingChanges(
           | Record<string, Record<string, Record<string, string>>>
           | undefined
         return JSON.stringify(left ?? {}) !== JSON.stringify(right ?? {})
+      }
+      if (key === 'billing_setting.channel_billing_expr' || key === 'billing_setting.channel_reference_media') {
+        return JSON.stringify(oldValues[key] ?? {}) !== JSON.stringify(newValues[key] ?? {})
       }
       return oldValues[key] !== newValues[key]
     })

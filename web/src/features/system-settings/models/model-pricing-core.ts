@@ -38,6 +38,7 @@ import { compileBillingExpression } from '@/features/pricing/lib/billing-express
 import type {
   BillingUsageSchema,
   ModelUsageHidden,
+  ResolutionReferenceMedia,
 } from '@/features/pricing/types'
 
 import { formatPricingNumber } from './pricing-format'
@@ -70,6 +71,8 @@ export type LaneKey =
   | 'audioOutput'
 
 export type ModelRatioData = {
+  channelBillingExpr?: Record<string, string>
+  channelReferenceMedia?: Record<string, ResolutionReferenceMedia>
   pluginBillingExpr?: Record<string, string>
   pluginUsageHidden?: Record<string, ModelUsageHidden>
   name: string
@@ -104,6 +107,7 @@ export function usesTaskModelPricing(
   if (compiled.status === 'ready' && compiled.functions.has('fixed')) {
     return false
   }
+  if (compiled.status === 'ready' && compiled.variables.size === 0) return true
   const active = variants.filter((variant) => !variant.stale)
   return (
     active.length === 0 ||

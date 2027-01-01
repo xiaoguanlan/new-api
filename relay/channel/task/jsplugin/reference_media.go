@@ -49,6 +49,7 @@ func (a *TaskAdaptor) prepareReferenceMedia(c *gin.Context, info *relaycommon.Re
 			if parseErr != nil {
 				return fmt.Errorf("could not read uploaded reference media")
 			}
+			defer form.RemoveAll()
 			field, index, valid := pluginruntime.ParseFileReference(reference.FileRef)
 			if !valid || index >= len(form.File[field]) {
 				return fmt.Errorf("invalid uploaded reference media")

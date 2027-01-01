@@ -108,6 +108,7 @@ const maxTaskArtifacts = 64
 const maxTaskPluginPersistedJSONBytes = 1 << 20
 
 type TaskAdaptor struct {
+	basePlugin     *pluginruntime.LoadedPlugin
 	referenceMedia []service.ReferenceMedia
 	plugin         *pluginruntime.LoadedPlugin
 	info           *relaycommon.RelayInfo
@@ -123,15 +124,30 @@ type TaskAdaptor struct {
 	requestBodyText json.RawMessage
 }
 
-func New(plugin *pluginruntime.LoadedPlugin) *TaskAdaptor { return &TaskAdaptor{plugin: plugin} }
+func New(plugin *pluginruntime.LoadedPlugin) *TaskAdaptor {
+	return &TaskAdaptor{plugin: plugin, basePlugin: plugin}
+}
 func (a *TaskAdaptor) Init(info *relaycommon.RelayInfo) {
 	a.info = info
-	if info != nil && info.HasChannelMeta() {
-		a.plugin = a.plugin.ForChannel(info.ChannelId)
+	if a.basePlugin == nil {
+		a.basePlugin = a.plugin
 	}
+	a.plugin = a.basePlugin
+	if info != nil && info.HasChannelMeta() {
+		a.plugin = a.basePlugin.ForChannel(info.ChannelId)
+	}
+	a.submit = nil
+	a.referenceMedia = nil
 }
 
 func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycommon.RelayInfo) *dto.TaskError {
+	if a.plugin.Meta.Key == "meaicc" && info.HasChannelMeta() {
+		plugin, err := billing_setting.ApplyMeaiccReferenceMedia(a.plugin, info.OriginModelName, info.UpstreamModelName, billing_setting.GetChannelReferenceMedia(info.ChannelId, info.OriginModelName, info.UpstreamModelName))
+		if err != nil {
+			return service.TaskErrorWrapperLocal(err, "plugin_configuration_invalid", http.StatusBadRequest)
+		}
+		a.plugin = plugin
+	}
 	if pinnedValue, exists := c.Get(pluginruntime.ContextKeyPinnedEndpoint); exists {
 		if pinned, ok := pinnedValue.(pluginruntime.PinnedEndpoint); ok && pinned.Plugin.Meta.Key == a.plugin.Meta.Key {
 			if protocolValue, present := c.Get(pluginruntime.ContextKeyProtocolRequest); present {
@@ -596,7 +612,9 @@ func (a *TaskAdaptor) ParseResponse(c *gin.Context, resp *http.Response, info *r
 	if a.plugin.Meta.Settings != nil {
 		usageSchema, _ := a.plugin.Meta.UsageForModels(info.UpstreamModelName, info.OriginModelName)
 		response.PluginConfiguration, err = common.Marshal(map[string]any{"settings": a.plugin.Settings, "usageSchema": usageSchema})
-		if err != nil { return nil, service.TaskErrorWrapperLocal(err, "plugin_configuration_invalid", http.StatusBadGateway) }
+		if err != nil {
+			return nil, service.TaskErrorWrapperLocal(err, "plugin_configuration_invalid", http.StatusBadGateway)
+		}
 	}
 	logger.LogDebug(c, "task_plugin subsystem=adaptor event=parse_submit_complete plugin=%q status=%d task_data_bytes=%d immediate=%t elapsed_ms=%d",
 		a.plugin.Meta.Key, resp.StatusCode, len(taskData), parsed.Immediate != nil, time.Since(started).Milliseconds())
@@ -1027,7 +1045,9 @@ func (a *TaskAdaptor) applyCompletionUsageFacts(result *relaycommon.TaskInfo, fa
 func (a *TaskAdaptor) applyCompletionUsageFactsForContext(result *relaycommon.TaskInfo, facts any, ctx map[string]any, models ...string) error {
 	if raw, exists := ctx["usageSchema"]; exists {
 		var schema map[string]pluginruntime.UsageFieldSchema
-		if err := convert(raw, &schema); err != nil { return err }
+		if err := convert(raw, &schema); err != nil {
+			return err
+		}
 		plugin := *a.plugin
 		plugin.Meta.UsageSchema = schema
 		plugin.Meta.UsageProfiles = nil
@@ -1281,9 +1301,14 @@ func (a *TaskAdaptor) queryContext(task *model.Task, key, baseURL, proxy string)
 	}
 	if task != nil && len(task.PrivateData.PluginConfiguration) > 0 {
 		var snapshot map[string]any
-		if err := common.Unmarshal(task.PrivateData.PluginConfiguration, &snapshot); err != nil { return nil, fmt.Errorf("plugin configuration snapshot is invalid") }
+		if err := common.Unmarshal(task.PrivateData.PluginConfiguration, &snapshot); err != nil {
+			return nil, fmt.Errorf("plugin configuration snapshot is invalid")
+		}
 		ctx["settings"] = snapshot["settings"]
 		ctx["usageSchema"] = snapshot["usageSchema"]
+		if billing := task.PrivateData.BillingContext; billing != nil && billing.TieredSnapshot != nil {
+			ctx["billingResolution"] = billing.TieredSnapshot.UsageFacts["resolution"]
+		}
 	}
 	return ctx, nil
 }
@@ -1625,7 +1650,9 @@ func (a *TaskAdaptor) submitContext(c *gin.Context, info *relaycommon.RelayInfo)
 				}
 			}
 		}
-		slices.SortFunc(files, func(left, right map[string]any) int { return strings.Compare(left["ref"].(string), right["ref"].(string)) })
+		slices.SortFunc(files, func(left, right map[string]any) int {
+			return strings.Compare(left["ref"].(string), right["ref"].(string))
+		})
 		snapshot := routeRequest
 		a.routeRequest = &snapshot
 		a.requestHeaders = make(map[string]string, len(requestHeaders))

@@ -29,6 +29,7 @@ import (
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/system_setting"
+	"github.com/QuantumNous/new-api/setting/billing_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -65,6 +66,54 @@ export const protocols = {openai_video: {
   render: function(ctx, task) { return {id: task.task_id, status: "completed"}; }
 }};
 `
+
+func TestMeaiccAdaptorSwitchesChannelsAndSettlesFrozenConfiguration(t *testing.T) {
+	source, err := plugins.Source("meaicc")
+	require.NoError(t, err)
+	registry := pluginruntime.NewRegistry()
+	_, err = registry.RegisterFactory(source, pluginruntime.Options{})
+	require.NoError(t, err)
+	settings := map[int]map[string]map[string]any{}
+	for id, resolution := range map[int]string{1: "720p", 2: "1080p"} {
+		settings[id] = map[string]map[string]any{"meaicc": {"families": []any{map[string]any{"name": "video", "defaultResolution": resolution, "tiers": []any{map[string]any{"resolution": resolution, "upstream": "vendor-"+resolution, "duration": "5-30s"}}}}}
+	}
+	require.NoError(t, registry.ResetChannelSettings(settings))
+	plugin, ok := registry.Get("meaicc")
+	require.True(t, ok)
+	adaptor := New(plugin.ForChannel(1))
+	for _, tc := range []struct { id int; resolution string }{{1,"720p"},{2,"1080p"},{1,"720p"}} {
+		info := &relaycommon.RelayInfo{OriginModelName:"video", ChannelMeta: &relaycommon.ChannelMeta{ChannelId:tc.id, ChannelType:61, ChannelBaseUrl:"https://api.meaicc.com", UpstreamModelName:"video"}, TaskRelayInfo:&relaycommon.TaskRelayInfo{PublicTaskID:"task_public"}}
+		adaptor.Init(info)
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodPost,"/v1/videos",nil)
+		c.Set("task_request",map[string]any{"prompt":"cat","seconds":5})
+		require.Nil(t, adaptor.ValidateRequestAndSetAction(c, info))
+		facts, err := adaptor.ExtractUsageFactsValidated(c,info)
+		require.NoError(t,err)
+		assert.Equal(t,tc.resolution,facts["resolution"])
+	}
+	// Freeze a tier-specific input duration cap, then poll using another
+	// channel's adaptor. Completion must read the submitted configuration.
+	frozen, err := billing_setting.ApplyMeaiccReferenceMedia(plugin.ForChannel(1), "video", "video", map[string]any{"720p":map[string]any{"video":map[string]any{"maxSeconds":float64(25),"totalSeconds":float64(25)}}})
+	require.NoError(t,err)
+	configuration, err := common.Marshal(map[string]any{"settings":frozen.Settings,"usageSchema":frozen.Meta.UsageSchema})
+	require.NoError(t,err)
+	schema,_ := frozen.Meta.UsageForModel("video")
+	configuration, err = common.Marshal(map[string]any{"settings":frozen.Settings,"usageSchema":schema})
+	require.NoError(t,err)
+	const expression = `tier("base", 0.5 + u("seconds") * 0.1 + u("input_video_seconds") * 0.05)`
+	snapshot := &billingexpr.BillingSnapshot{BillingMode:"tiered_expr", ModelName:"video", ExprString:expression, ExprVersion:1, TaskUsageBilling:true, GroupRatio:2, QuotaPerUnit:common.QuotaPerUnit, UsageFacts:map[string]any{"seconds":float64(5),"input_video_seconds":float64(20),"resolution":"720p"}}
+	task := &model.Task{TaskID:"task_public", Properties:model.Properties{OriginModelName:"video",UpstreamModelName:"video"}, PrivateData:model.TaskPrivateData{UpstreamTaskID:"vendor-task", PluginConfiguration:configuration,BillingContext:&model.TaskBillingContext{TieredSnapshot:snapshot}}}
+	adaptor.Init(&relaycommon.RelayInfo{ChannelMeta:&relaycommon.ChannelMeta{ChannelId:2,ChannelType:61,ChannelBaseUrl:"https://api.meaicc.com",ApiKey:"key"}})
+	result, err := adaptor.ParseTaskResult(task,&http.Response{StatusCode:200,Header:make(http.Header)},[]byte(`{"id":"vendor-task","status":"completed","seconds":10,"usage":{"input_video_seconds":20}}`))
+	require.NoError(t,err)
+	assert.Equal(t,float64(20),result.UsageFacts["input_video_seconds"])
+	settled, _, err := service.EvaluateTaskCompletionUsage(snapshot,result.UsageFacts)
+	require.NoError(t,err)
+	assert.Equal(t,5*common.QuotaPerUnit,settled.ActualQuotaAfterGroup)
+	assert.Equal(t,expression,snapshot.ExprString)
+	assert.Equal(t,float64(5),snapshot.UsageFacts["seconds"])
+}
 
 func TestTaskAdaptorRejectsDeprecatedClientResponse(t *testing.T) {
 	source := strings.Replace(mockPlugin, `taskData: {accepted: true, status: resp.statusCode},`, `taskData: {}, clientResponse: {id: ctx.publicTaskId},`, 1)

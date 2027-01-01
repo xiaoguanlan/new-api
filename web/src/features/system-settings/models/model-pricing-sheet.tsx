@@ -64,6 +64,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
   previewModelPricing,
   previewModelPricingConversion,
+  useModelPricing,
   type ModelPricingPluginVariant,
 } from '@/features/model-pricing/api'
 import {
@@ -242,6 +243,10 @@ export const ModelPricingEditorPanel = forwardRef<
     meta: { errorToast: false },
   })
   const [requestRuleExpr, setRequestRuleExpr] = useState('')
+  const [channelExpressions, setChannelExpressions] = useState<NonNullable<ModelRatioData['channelBillingExpr']>>({})
+  const [channelMedia, setChannelMedia] = useState<NonNullable<ModelRatioData['channelReferenceMedia']>>({})
+  const channelPricing = useModelPricing(editData ? [editData.name] : [], Boolean(editData && pluginVariants?.some((variant) => variant.plugin_key === 'meaicc')))
+  const channelVariants = channelPricing.data?.entries.find((entry) => entry.model_name === editData?.name)?.channel_variants ?? []
   const [pluginExpressions, setPluginExpressions] = useState<
     Record<string, string>
   >({})
@@ -397,6 +402,8 @@ export const ModelPricingEditorPanel = forwardRef<
     setConversionReason('')
     setPluginExpressions(editData?.pluginBillingExpr ?? {})
     setPluginUsageHidden(editData?.pluginUsageHidden ?? {})
+    setChannelExpressions(editData?.channelBillingExpr ?? {})
+    setChannelMedia(editData?.channelReferenceMedia ?? {})
     setOrdinaryPricingModel(null)
     setWasConverted(false)
     setConversionPreview(null)
@@ -464,7 +471,9 @@ export const ModelPricingEditorPanel = forwardRef<
           pluginExpressions,
           editData?.pluginBillingExpr
         ) ||
-        !pluginUsageHiddenEqual(pluginUsageHidden, editData?.pluginUsageHidden)
+        !pluginUsageHiddenEqual(pluginUsageHidden, editData?.pluginUsageHidden) ||
+        !pluginExpressionsEqual(channelExpressions, editData?.channelBillingExpr) ||
+        JSON.stringify(channelMedia) !== JSON.stringify(editData?.channelReferenceMedia ?? {})
     )
   }, [
     onDirtyChange,
@@ -477,6 +486,8 @@ export const ModelPricingEditorPanel = forwardRef<
     initialBillingExpr,
     pluginExpressions,
     pluginUsageHidden,
+    channelExpressions,
+    channelMedia,
   ])
 
   const setFormValue = (field: keyof ModelPricingFormValues, value: string) => {
@@ -731,6 +742,8 @@ export const ModelPricingEditorPanel = forwardRef<
     (values: ModelPricingFormValues) => {
       const data: ModelRatioData = {
         name: values.name.trim(),
+        ...(editData?.channelBillingExpr || Object.keys(channelExpressions).length ? { channelBillingExpr: channelExpressions } : {}),
+        ...(editData?.channelReferenceMedia || Object.keys(channelMedia).length ? { channelReferenceMedia: channelMedia } : {}),
         ...(editData?.pluginBillingExpr ||
         pluginVariants?.length ||
         Object.keys(pluginExpressions).length
@@ -766,6 +779,8 @@ export const ModelPricingEditorPanel = forwardRef<
       pluginUsageHidden,
       editData,
       pluginVariants,
+      channelExpressions,
+      channelMedia,
     ]
   )
 
@@ -996,6 +1011,11 @@ export const ModelPricingEditorPanel = forwardRef<
                 <PricingCurrencySelector siteCurrency={siteCurrency} />
 
                 <TaskPluginPricingEditor
+                  channels={channelVariants}
+                  channelExpressions={channelExpressions}
+                  channelMedia={channelMedia}
+                  onChannelExpressionChange={(scope, value) => setChannelExpressions((current) => { const next = { ...current }; if (value === undefined) delete next[scope]; else next[scope] = value; return next })}
+                  onChannelMediaChange={(scope, value) => setChannelMedia((current) => { const next = { ...current }; if (Object.keys(value).length === 0) delete next[scope]; else next[scope] = value; return next })}
                   key={`${editorReloadToken}:${watchedValues.name}`}
                   variants={pluginVariants ?? []}
                   expressions={pluginExpressions}

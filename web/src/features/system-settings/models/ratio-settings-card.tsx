@@ -129,6 +129,8 @@ const createModelSchema = (t: Translate) =>
     BillingExpr: createJsonStringField(t),
     PluginBillingExpr: createJsonStringField(t),
     PluginUsageHidden: createJsonStringField(t),
+    ChannelBillingExpr: createJsonStringField(t),
+    ChannelReferenceMedia: createJsonStringField(t),
   })
 
 const createGroupSchema = (t: Translate) =>
@@ -199,6 +201,10 @@ export function RatioSettingsCard({
               pricingBaseline.options['billing_setting.plugin_billing_expr'],
             PluginUsageHidden:
               pricingBaseline.options['billing_setting.plugin_usage_hidden'],
+            ChannelBillingExpr:
+              pricingBaseline.options['billing_setting.channel_billing_expr'],
+            ChannelReferenceMedia:
+              pricingBaseline.options['billing_setting.channel_reference_media'],
           }
         : initialModelDefaults,
     [initialModelDefaults, pricingBaseline]
@@ -240,6 +246,8 @@ export function RatioSettingsCard({
     BillingExpr: normalizeJsonString(modelDefaults.BillingExpr),
     PluginBillingExpr: normalizeJsonString(modelDefaults.PluginBillingExpr),
     PluginUsageHidden: normalizeJsonString(modelDefaults.PluginUsageHidden),
+    ChannelBillingExpr: normalizeJsonString(modelDefaults.ChannelBillingExpr),
+    ChannelReferenceMedia: normalizeJsonString(modelDefaults.ChannelReferenceMedia),
   })
   const [savedModelValues, setSavedModelValues] = useState(
     modelNormalizedDefaults.current
@@ -279,6 +287,8 @@ export function RatioSettingsCard({
       BillingExpr: formatJsonForTextarea(modelDefaults.BillingExpr),
       PluginBillingExpr: formatJsonForTextarea(modelDefaults.PluginBillingExpr),
       PluginUsageHidden: formatJsonForTextarea(modelDefaults.PluginUsageHidden),
+      ChannelBillingExpr: formatJsonForTextarea(modelDefaults.ChannelBillingExpr),
+      ChannelReferenceMedia: formatJsonForTextarea(modelDefaults.ChannelReferenceMedia),
     },
   })
 
@@ -315,6 +325,8 @@ export function RatioSettingsCard({
       BillingExpr: normalizeJsonString(modelDefaults.BillingExpr),
       PluginBillingExpr: normalizeJsonString(modelDefaults.PluginBillingExpr),
       PluginUsageHidden: normalizeJsonString(modelDefaults.PluginUsageHidden),
+      ChannelBillingExpr: normalizeJsonString(modelDefaults.ChannelBillingExpr),
+      ChannelReferenceMedia: normalizeJsonString(modelDefaults.ChannelReferenceMedia),
     }
     setSavedModelValues(modelNormalizedDefaults.current)
 
@@ -334,6 +346,8 @@ export function RatioSettingsCard({
       BillingExpr: formatJsonForTextarea(modelDefaults.BillingExpr),
       PluginBillingExpr: formatJsonForTextarea(modelDefaults.PluginBillingExpr),
       PluginUsageHidden: formatJsonForTextarea(modelDefaults.PluginUsageHidden),
+      ChannelBillingExpr: formatJsonForTextarea(modelDefaults.ChannelBillingExpr),
+      ChannelReferenceMedia: formatJsonForTextarea(modelDefaults.ChannelReferenceMedia),
     })
   }, [modelDefaults, modelForm])
 
@@ -380,6 +394,8 @@ export function RatioSettingsCard({
         BillingExpr: normalizeJsonString(values.BillingExpr),
         PluginBillingExpr: normalizeJsonString(values.PluginBillingExpr),
         PluginUsageHidden: normalizeJsonString(values.PluginUsageHidden),
+        ChannelBillingExpr: normalizeJsonString(values.ChannelBillingExpr),
+        ChannelReferenceMedia: normalizeJsonString(values.ChannelReferenceMedia),
       }
 
       if (!pricingBaseline) return

@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"slices"
 	"sort"
 	"time"
@@ -28,7 +29,10 @@ func RefreshTaskPluginChannelSettings() error {
 	for _, channel := range channels {
 		config := kitdto.ChannelSettings{}
 		if channel.Setting != nil && *channel.Setting != "" {
-			if err := common.UnmarshalJsonStr(*channel.Setting, &config); err != nil { return err }
+			if err := common.UnmarshalJsonStr(*channel.Setting, &config); err != nil {
+				common.SysError(fmt.Sprintf("invalid task plugin settings for channel %d: %v", channel.Id, err))
+				continue
+			}
 		}
 		for key, values := range config.TaskPluginSettings {
 			if !config.BindsTaskPlugin(key) {

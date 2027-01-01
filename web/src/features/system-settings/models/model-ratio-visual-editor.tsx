@@ -88,6 +88,8 @@ type ModelRatioVisualEditorProps = {
   savedBillingExpr: string
   savedPluginBillingExpr?: string
   savedPluginUsageHidden?: string
+  savedChannelBillingExpr?: string
+  savedChannelReferenceMedia?: string
   modelPrice: string
   modelRatio: string
   cacheRatio: string
@@ -100,6 +102,8 @@ type ModelRatioVisualEditorProps = {
   billingExpr: string
   pluginBillingExpr?: string
   pluginUsageHidden?: string
+  channelBillingExpr?: string
+  channelReferenceMedia?: string
   candidateModelNames?: string[]
   candidateModelsLoading?: boolean
   filterMode?: 'all' | 'unset'
@@ -131,6 +135,8 @@ const ModelRatioVisualEditorComponent = forwardRef<
     savedBillingExpr,
     savedPluginBillingExpr = '{}',
     savedPluginUsageHidden = '{}',
+    savedChannelBillingExpr = '{}',
+    savedChannelReferenceMedia = '{}',
     modelPrice,
     modelRatio,
     cacheRatio,
@@ -143,6 +149,8 @@ const ModelRatioVisualEditorComponent = forwardRef<
     billingExpr,
     pluginBillingExpr = '{}',
     pluginUsageHidden = '{}',
+    channelBillingExpr = '{}',
+    channelReferenceMedia = '{}',
     candidateModelNames,
     candidateModelsLoading,
     filterMode = 'all',
@@ -245,6 +253,8 @@ const ModelRatioVisualEditorComponent = forwardRef<
       billingExpr: savedBillingExpr,
       pluginBillingExpr: savedPluginBillingExpr,
       pluginUsageHidden: savedPluginUsageHidden,
+      channelBillingExpr: savedChannelBillingExpr,
+      channelReferenceMedia: savedChannelReferenceMedia,
     })
     const draftRows = buildModelSnapshots({
       modelPrice,
@@ -259,6 +269,8 @@ const ModelRatioVisualEditorComponent = forwardRef<
       billingExpr,
       pluginBillingExpr,
       pluginUsageHidden,
+      channelBillingExpr,
+      channelReferenceMedia,
     })
 
     const savedByName = new Map(savedRows.map((row) => [row.name, row]))
@@ -304,6 +316,8 @@ const ModelRatioVisualEditorComponent = forwardRef<
     savedBillingExpr,
     savedPluginBillingExpr,
     savedPluginUsageHidden,
+    savedChannelBillingExpr,
+    savedChannelReferenceMedia,
     modelPrice,
     modelRatio,
     cacheRatio,
@@ -316,6 +330,8 @@ const ModelRatioVisualEditorComponent = forwardRef<
     billingExpr,
     pluginBillingExpr,
     pluginUsageHidden,
+    channelBillingExpr,
+    channelReferenceMedia,
   ])
 
   const modeCounts = useMemo(() => {
@@ -366,6 +382,8 @@ const ModelRatioVisualEditorComponent = forwardRef<
         billingExpr: editableModel.billingExpr,
         pluginBillingExpr: editableModel.pluginBillingExpr,
         pluginUsageHidden: editableModel.pluginUsageHidden,
+        channelBillingExpr: editableModel.channelBillingExpr,
+        channelReferenceMedia: editableModel.channelReferenceMedia,
         requestRuleExpr: editableModel.requestRuleExpr,
       })
       setEditorOpen(true)
@@ -463,6 +481,8 @@ const ModelRatioVisualEditorComponent = forwardRef<
       )
       const pluginHiddenMap = safeJsonParse<Record<string, unknown>>(
         pluginUsageHidden,
+        channelBillingExpr,
+        channelReferenceMedia,
         { fallback: {} }
       )
       for (const variant of Object.keys(pluginHiddenMap)) {
@@ -474,6 +494,15 @@ const ModelRatioVisualEditorComponent = forwardRef<
         'billing_setting.plugin_usage_hidden',
         JSON.stringify(pluginHiddenMap)
       )
+      for (const [key, raw] of [['billing_setting.channel_billing_expr', channelBillingExpr], ['billing_setting.channel_reference_media', channelReferenceMedia]]) {
+        const entries = safeJsonParse<Record<string, unknown>>(raw, { fallback: {} })
+        for (const entry of Object.keys(entries)) {
+          const parts = /^([1-9]\d*::meaicc)::(.+)$/.exec(entry)
+          if (parts?.[2] === name) delete entries[entry]
+        }
+        onChange(key, JSON.stringify(entries))
+      }
+
 
       onChange('ModelPrice', JSON.stringify(priceMap, null, 2))
       onChange('ModelRatio', JSON.stringify(ratioMap, null, 2))
@@ -514,6 +543,8 @@ const ModelRatioVisualEditorComponent = forwardRef<
       billingExpr,
       pluginBillingExpr,
       pluginUsageHidden,
+      channelBillingExpr,
+      channelReferenceMedia,
       onChange,
     ]
   )
@@ -578,6 +609,8 @@ const ModelRatioVisualEditorComponent = forwardRef<
         BillingExpr: billingExpr,
         PluginBillingExpr: pluginBillingExpr,
         PluginUsageHidden: pluginUsageHidden,
+        ChannelBillingExpr: channelBillingExpr,
+        ChannelReferenceMedia: channelReferenceMedia,
       })
       const updated = applyPricingDraft(options, data, targetNames)
       for (const [key, value] of Object.entries(updated)) onChange(key, value)
@@ -595,6 +628,8 @@ const ModelRatioVisualEditorComponent = forwardRef<
       billingExpr,
       pluginBillingExpr,
       pluginUsageHidden,
+      channelBillingExpr,
+      channelReferenceMedia,
       onChange,
     ]
   )
@@ -860,6 +895,8 @@ export const ModelRatioVisualEditor = memo(
       prevProps.savedBillingExpr === nextProps.savedBillingExpr &&
       prevProps.savedPluginBillingExpr === nextProps.savedPluginBillingExpr &&
       prevProps.savedPluginUsageHidden === nextProps.savedPluginUsageHidden &&
+      prevProps.savedChannelBillingExpr === nextProps.savedChannelBillingExpr &&
+      prevProps.savedChannelReferenceMedia === nextProps.savedChannelReferenceMedia &&
       prevProps.modelPrice === nextProps.modelPrice &&
       prevProps.modelRatio === nextProps.modelRatio &&
       prevProps.cacheRatio === nextProps.cacheRatio &&
@@ -872,6 +909,8 @@ export const ModelRatioVisualEditor = memo(
       prevProps.billingExpr === nextProps.billingExpr &&
       prevProps.pluginBillingExpr === nextProps.pluginBillingExpr &&
       prevProps.pluginUsageHidden === nextProps.pluginUsageHidden &&
+      prevProps.channelBillingExpr === nextProps.channelBillingExpr &&
+      prevProps.channelReferenceMedia === nextProps.channelReferenceMedia &&
       prevProps.candidateModelNames === nextProps.candidateModelNames &&
       prevProps.candidateModelsLoading === nextProps.candidateModelsLoading &&
       prevProps.filterMode === nextProps.filterMode &&

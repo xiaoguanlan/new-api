@@ -39,13 +39,19 @@ import {
   createDefaultTaskVisualConfig,
   generateTaskExprFromConfig,
 } from '@/features/pricing/lib/task-expr'
-import type { ModelUsageHidden } from '@/features/pricing/types'
+import type { ModelUsageHidden, PricingChannel, ResolutionReferenceMedia } from '@/features/pricing/types'
 import { PluginIcon } from '@/features/task-plugins/components/plugin-icon'
 
 import { SettingsSwitchField } from '../components/settings-form-layout'
 import { TaskUsagePricingEditor } from './task-usage-pricing-editor'
+import { MeaiccChannelPricingEditor } from './meaicc-channel-pricing-editor'
 
 type TaskPluginPricingEditorProps = {
+  channels?: PricingChannel[]
+  channelExpressions?: Record<string, string>
+  channelMedia?: Record<string, ResolutionReferenceMedia>
+  onChannelExpressionChange?: (scope: string, value: string | undefined) => void
+  onChannelMediaChange?: (scope: string, value: ResolutionReferenceMedia) => void
   variants: ModelPricingPluginVariant[]
   expressions: Record<string, string>
   onChange: Dispatch<SetStateAction<Record<string, string>>>
@@ -253,6 +259,7 @@ export function TaskPluginPricingEditor(props: TaskPluginPricingEditorProps) {
         }
         return (
           <TabsContent key={key} value={key} keepMounted className='space-y-3'>
+            <MeaiccChannelPricingEditor channels={key === 'meaicc' ? props.channels ?? [] : []} expressions={props.channelExpressions ?? {}} media={props.channelMedia ?? {}} onExpressionChange={(scope, value) => props.onChannelExpressionChange?.(scope, value)} onMediaChange={(scope, value) => props.onChannelMediaChange?.(scope, value)} inheritedExpression={expression} currency={props.currency}>
             <SettingsSwitchField
               controlId={`${id}-${key}`}
               checked={separate}
@@ -333,6 +340,7 @@ export function TaskPluginPricingEditor(props: TaskPluginPricingEditorProps) {
                 </code>
               )
             )}
+            </MeaiccChannelPricingEditor>
           </TabsContent>
         )
       })}

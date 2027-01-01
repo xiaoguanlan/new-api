@@ -20,6 +20,9 @@ import { useTranslation } from 'react-i18next'
 
 import { StaticDataTable } from '@/components/data-table'
 import { Badge } from '@/components/ui/badge'
+import { formatNumber } from '@/lib/format'
+import { toIntlLocale } from '@/i18n/languages'
+import type { ReferenceMediaRules } from '../types'
 
 import type { PricingModel } from '../types'
 
@@ -88,8 +91,21 @@ export function ModelResolutionList(props: { model: PricingModel }) {
               </Badge>
             ),
           },
+          ...(rows.some((row) => row.reference_media) ? [{ id: 'reference_media', header: t('Reference material settings'), cell: (row: (typeof rows)[number]) => <ReferenceMediaSummary rules={row.reference_media ?? {}} /> }] : []),
         ]}
       />
     </section>
   )
+}
+
+function ReferenceMediaSummary(props: { rules: ReferenceMediaRules }) {
+  const { t, i18n } = useTranslation()
+  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
+  const kinds = { image: t('Reference images'), video: t('Reference videos'), audio: t('Reference audio') }
+  const labels = { maxCount: t('Maximum material count'), maxMB: t('Maximum file size (MB)'), minSeconds: t('Minimum clip duration (seconds)'), maxSeconds: t('Maximum clip duration (seconds)'), totalSeconds: t('Maximum total duration (seconds)') }
+  return <div className='min-w-52 space-y-2 text-xs'>{Object.entries(kinds).map(([kind, label]) => {
+    const rule = props.rules[kind as keyof ReferenceMediaRules]
+    if (!rule) return null
+    return <div key={kind}><p className='font-medium'>{label}: {rule.enabled === false ? t('Disabled') : t('Enabled')}</p>{rule.enabled !== false && <dl>{Object.entries(labels).map(([key, text]) => { const value = rule[key as keyof typeof labels]; return value === undefined ? null : <div key={key} className='flex justify-between gap-3'><dt>{text}</dt><dd>{formatNumber(value, locale)}</dd></div> })}</dl>}</div>
+  })}</div>
 }

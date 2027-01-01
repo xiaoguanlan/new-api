@@ -1,6 +1,8 @@
 package model
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -69,6 +71,9 @@ type PricingModelResolution struct {
 }
 
 type Pricing struct {
+	HasChannelPricing bool `json:"has_channel_pricing,omitempty"`
+	OtherChannelGroups []string `json:"other_channel_groups,omitempty"`
+	ChannelPricing         []PricingChannel                     `json:"channel_pricing,omitempty"`
 	ModelResolutions       []PricingModelResolution             `json:"model_resolutions,omitempty"`
 	BillingPluginVariants  []PricingPluginVariant               `json:"billing_plugin_variants,omitempty"`
 	ModelName              string                               `json:"model_name"`
@@ -369,6 +374,8 @@ func updatePricing() {
 		}
 	}
 
+	channels, err := loadPricingChannels(false)
+	if err != nil { common.SysError(fmt.Sprintf("load pricing channels: %v", err)); return }
 	pricingMap = make([]Pricing, 0)
 	pluginGeneration := jsplugin.DefaultRegistry.Generation()
 	resolutionProviders := make(map[string]map[string][]string)
@@ -462,6 +469,7 @@ func updatePricing() {
 			}
 		}
 		if ok && plugin != nil {
+			pricing.HasChannelPricing = plugin.Meta.Key == "meaicc"
 			usageSchema, usageExamples := plugin.Meta.UsageForModel(usageModel)
 			pricing.BillingUsageSchema = filterHiddenUsageSchema(
 				plugin.Meta.Key,
@@ -515,6 +523,15 @@ func updatePricing() {
 					), BillingUsageExamples: jsplugin.CloneUsageExamples(examples),
 				})
 			}
+		}
+		pricing.ChannelPricing, err = modelChannelPricing(model, nil, false, channels, enableAbilities)
+		pricing.HasChannelPricing = pricing.HasChannelPricing || len(pricing.ChannelPricing) > 0
+		for _, ability := range enableAbilities {
+			if ability.Model != model || slices.Contains(channelBindings[ability.ChannelId], "meaicc") { continue }
+			if !slices.Contains(pricing.OtherChannelGroups, ability.Group) { pricing.OtherChannelGroups = append(pricing.OtherChannelGroups, ability.Group) }
+		}
+		if err != nil {
+			common.SysError(fmt.Sprintf("load channel pricing: %v", err))
 		}
 		pricingMap = append(pricingMap, pricing)
 	}

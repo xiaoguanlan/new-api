@@ -89,6 +89,7 @@ type TaskUsagePricingEditorProps = {
   usageHidden?: ModelUsageHidden
   onUsageHiddenChange?: (next: ModelUsageHidden) => void
   noConstantCharge?: boolean
+  renderRowAction?: (row: TaskMatrixRow) => React.ReactNode
   onBillingExprChange: (next: string) => void
   onRequestRuleExprChange: (next: string) => void
 }
@@ -516,6 +517,7 @@ export const TaskUsagePricingEditor = memo(function TaskUsagePricingEditor(
                   usageSchema={props.usageSchema}
                   matchedRowIndex={matchedRowIndex}
                   showConstant={showConstant}
+                  renderRowAction={props.renderRowAction}
                   usageHidden={props.usageHidden}
                   onUsageHiddenChange={
                     props.onUsageHiddenChange

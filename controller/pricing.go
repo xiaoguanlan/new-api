@@ -21,6 +21,35 @@ func filterPricingByUsableGroups(pricing []model.Pricing, usableGroup map[string
 
 	filtered := make([]model.Pricing, 0, len(pricing))
 	for _, item := range pricing {
+		otherGroups := []string{}
+		for _, group := range item.OtherChannelGroups {
+			if group == "all" { for visible := range usableGroup { otherGroups = append(otherGroups, visible) }; break }
+			if _, ok := usableGroup[group]; ok { otherGroups = append(otherGroups, group) }
+		}
+		item.OtherChannelGroups = otherGroups
+		if len(item.ChannelPricing) > 0 {
+			channels := make([]model.PricingChannel, 0, len(item.ChannelPricing))
+			for _, channel := range item.ChannelPricing {
+				groups := make([]string, 0, len(channel.EnableGroups))
+				for _, group := range channel.EnableGroups {
+					if group == "all" {
+						for visible := range usableGroup {
+							groups = append(groups, visible)
+						}
+						break
+					}
+					if _, ok := usableGroup[group]; ok {
+						groups = append(groups, group)
+					}
+				}
+				if len(groups) == 0 {
+					continue
+				}
+				channel.EnableGroups = groups
+				channels = append(channels, channel)
+			}
+			item.ChannelPricing = channels
+		}
 		if len(item.ModelResolutions) > 0 {
 			visible := make([]model.PricingModelResolution, 0, len(item.ModelResolutions))
 			for _, option := range item.ModelResolutions {

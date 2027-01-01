@@ -95,6 +95,7 @@ import { cn } from '@/lib/utils'
 const TASK_MATRIX_GROUP_THRESHOLD = 24
 
 type TaskPricingMatrixProps = {
+  renderRowAction?: (row: TaskMatrixRow) => ReactNode
   currency?: PricingCurrency
   rows: TaskMatrixRow[]
   usageSchema: BillingUsageSchema
@@ -325,6 +326,7 @@ function UsageVisibilityControl(props: UsageVisibilityControlProps) {
 }
 
 type TaskMatrixTableProps = {
+  renderRowAction?: (row: TaskMatrixRow) => ReactNode
   currency?: PricingCurrency
   entries: IndexedTaskMatrixRow[]
   enumFields: [string, BillingUsageFieldSchema][]
@@ -622,6 +624,7 @@ function TaskMatrixTable(props: TaskMatrixTableProps) {
                     </Badge>
                   ) : null}
                   {rowActions}
+                  {props.renderRowAction?.(entry.row)}
                 </div>
               </TableCell>
             </TableRow>
@@ -829,6 +832,7 @@ export function TaskPricingMatrix(props: TaskPricingMatrixProps) {
                   allRowsFree={allRowsFree}
                   matchedRowIndex={props.matchedRowIndex}
                   showConstant={showConstant}
+                  renderRowAction={props.renderRowAction}
                   usageHidden={props.usageHidden}
                   onRowHiddenState={
                     props.onUsageHiddenChange ? handleRowHiddenState : undefined
@@ -853,6 +857,7 @@ export function TaskPricingMatrix(props: TaskPricingMatrixProps) {
             allRowsFree={allRowsFree}
             matchedRowIndex={props.matchedRowIndex}
             showConstant={showConstant}
+            renderRowAction={props.renderRowAction}
             usageHidden={props.usageHidden}
             onRowHiddenState={
               props.onUsageHiddenChange ? handleRowHiddenState : undefined

@@ -304,7 +304,6 @@ export function readConditionalTaskPricing(
           (definition.unit === 'token' ? 1_000_000 : 1)
       }
       if (
-        !Object.keys(unitPrices).length ||
         !Object.values(unitPrices).every(Number.isFinite)
       ) {
         return null

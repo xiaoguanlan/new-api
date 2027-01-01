@@ -23,7 +23,7 @@ import {
   normalizeUsageHidden,
   splitPluginBillingExprKey,
 } from '@/features/pricing/lib/plugin-pricing'
-import type { ModelUsageHidden, PricingModel } from '@/features/pricing/types'
+import type { ModelUsageHidden, PricingModel, ResolutionReferenceMedia } from '@/features/pricing/types'
 import {
   usesTaskModelPricing,
   type ModelRatioData,
@@ -48,14 +48,20 @@ export const PRICING_KEYS = [
   'billing_setting.billing_expr',
   'billing_setting.plugin_billing_expr',
   'billing_setting.plugin_usage_hidden',
+  'billing_setting.channel_billing_expr',
+  'billing_setting.channel_reference_media',
 ] as const
 export type PricingKey = (typeof PRICING_KEYS)[number]
 export type PluginScopedPricingKey =
+  | 'billing_setting.channel_billing_expr'
+  | 'billing_setting.channel_reference_media'
   | 'billing_setting.plugin_billing_expr'
   | 'billing_setting.plugin_usage_hidden'
 export type PricingValues = Partial<
   Record<Exclude<PricingKey, PluginScopedPricingKey>, number | string>
 > & {
+  'billing_setting.channel_billing_expr'?: Record<string, string>
+  'billing_setting.channel_reference_media'?: Record<string, ResolutionReferenceMedia>
   'billing_setting.plugin_billing_expr'?: Record<string, string>
   'billing_setting.plugin_usage_hidden'?: Record<string, ModelUsageHidden>
 }
@@ -161,6 +167,8 @@ export function pricingOptions(
       if (key === 'billing_setting.plugin_usage_hidden') {
         value ??= values.PluginUsageHidden
       }
+      if (key === 'billing_setting.channel_billing_expr') value ??= values.ChannelBillingExpr
+      if (key === 'billing_setting.channel_reference_media') value ??= values.ChannelReferenceMedia
       return [key, typeof value === 'string' ? value : '{}']
     })
   ) as PricingOptions
@@ -180,6 +188,8 @@ export function pricingRows(options: PricingOptions): ModelPricingSnapshot[] {
     billingExpr: options['billing_setting.billing_expr'],
     pluginBillingExpr: options['billing_setting.plugin_billing_expr'],
     pluginUsageHidden: options['billing_setting.plugin_usage_hidden'],
+    channelBillingExpr: options['billing_setting.channel_billing_expr'],
+    channelReferenceMedia: options['billing_setting.channel_reference_media'],
   })
 }
 
@@ -221,6 +231,8 @@ export function pricingRow(
     billingMode,
     pluginBillingExpr: values['billing_setting.plugin_billing_expr'],
     pluginUsageHidden: values['billing_setting.plugin_usage_hidden'],
+    channelBillingExpr: values['billing_setting.channel_billing_expr'],
+    channelReferenceMedia: values['billing_setting.channel_reference_media'],
   }
 }
 
@@ -229,12 +241,22 @@ export function isPluginScopedPricingKey(
 ): key is PluginScopedPricingKey {
   return (
     key === 'billing_setting.plugin_billing_expr' ||
-    key === 'billing_setting.plugin_usage_hidden'
+    key === 'billing_setting.plugin_usage_hidden' ||
+    key === 'billing_setting.channel_billing_expr' ||
+    key === 'billing_setting.channel_reference_media'
   )
+}
+
+export function splitPricingScopeKey(key: string, value: string): [string, string] | null {
+  if (!key.startsWith('billing_setting.channel_')) return splitPluginBillingExprKey(value)
+  const match = /^([1-9]\d*::meaicc)::(.+)$/.exec(value)
+  return match ? [match[1], match[2]] : null
 }
 
 export function pricingFromDraft(data: ModelRatioData): PricingValues {
   const values: PricingValues = {
+    ...(data.channelBillingExpr === undefined ? {} : { 'billing_setting.channel_billing_expr': data.channelBillingExpr }),
+    ...(data.channelReferenceMedia === undefined ? {} : { 'billing_setting.channel_reference_media': data.channelReferenceMedia }),
     ...(data.pluginBillingExpr === undefined
       ? {}
       : { 'billing_setting.plugin_billing_expr': data.pluginBillingExpr }),
@@ -283,6 +305,8 @@ export function applyPricingDraft(
   const copied = { ...values }
   delete copied['billing_setting.plugin_billing_expr']
   delete copied['billing_setting.plugin_usage_hidden']
+  delete copied['billing_setting.channel_billing_expr']
+  delete copied['billing_setting.channel_reference_media']
   const next = applyPricingValues(options, copied, names)
   return names.includes(data.name)
     ? applyPricingValues(next, values, [data.name])
@@ -306,7 +330,7 @@ function applyPricingValues(
         if (values[key] === undefined) return [key, JSON.stringify(map)]
         for (const name of names) {
           for (const variant of Object.keys(map)) {
-            if (splitPluginBillingExprKey(variant)?.[1] === name) {
+            if (splitPricingScopeKey(key, variant)?.[1] === name) {
               delete map[variant]
             }
           }
@@ -344,6 +368,15 @@ export function pricingValuesByModel(
       throw new Error(t('Pricing must be a JSON object'))
     }
     for (const [name, value] of Object.entries(map)) {
+      if (key === 'billing_setting.channel_billing_expr' || key === 'billing_setting.channel_reference_media') {
+        const parts = splitPricingScopeKey(key, name)
+        if (!parts || (key === 'billing_setting.channel_billing_expr' ? typeof value !== 'string' : !value || typeof value !== 'object' || Array.isArray(value))) throw new Error(t('Invalid pricing value'))
+        const [scope, modelName] = parts
+        const model = models.get(modelName) ?? {}
+        Object.assign(model, { [key]: { ...model[key], [scope]: value } })
+        models.set(modelName, model)
+        continue
+      }
       if (key === 'billing_setting.plugin_usage_hidden') {
         if (
           value === null ||
