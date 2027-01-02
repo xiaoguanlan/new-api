@@ -49,6 +49,39 @@ function Fixture() {
 }
 
 describe('searchable single selection', () => {
+  it('disables a custom-value input and closes its portaled options when editing becomes unavailable', async () => {
+    const change = vi.fn()
+    const view = render(
+      <Combobox
+        allowCustomValue
+        options={options}
+        value='openai'
+        onValueChange={change}
+        aria-label='Upstream model'
+      />
+    )
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('combobox', { name: 'Upstream model' }))
+    expect(screen.getByRole('listbox')).toBeVisible()
+
+    view.rerender(
+      <Combobox
+        disabled
+        allowCustomValue
+        options={options}
+        value='openai'
+        onValueChange={change}
+        aria-label='Upstream model'
+      />
+    )
+    expect(
+      screen.getByRole('combobox', { name: 'Upstream model' })
+    ).toBeDisabled()
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+    await user.keyboard('{ArrowDown}{Enter}')
+    expect(change).not.toHaveBeenCalled()
+  })
+
   it.each(['dialog', 'sheet'] as const)(
     'keeps the options closed when a %s autofocuses the input, then opens on click',
     async (container) => {

@@ -16,14 +16,20 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  useIsMutating,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type UseQueryResult,
+} from '@tanstack/react-query'
 import { Plus, RefreshCw, RotateCcw, Trash2 } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useId, useRef, useState, type SetStateAction } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
-import { CopyButton } from '@/components/copy-button'
 import { ConfirmDialog } from '@/components/confirm-dialog'
+import { CopyButton } from '@/components/copy-button'
 import { StaticDataTable } from '@/components/data-table'
 import { EmptyState } from '@/components/empty-state'
 import { ErrorState } from '@/components/error-state'
@@ -33,6 +39,7 @@ import { Button } from '@/components/ui/button'
 import { Combobox } from '@/components/ui/combobox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import {
   Table,
   TableBody,
@@ -44,8 +51,10 @@ import {
 import { Textarea } from '@/components/ui/textarea'
 import { getChannels } from '@/features/channels/api'
 import { parseChannelSettings } from '@/features/channels/lib/channel-utils'
+import type { Channel } from '@/features/channels/types'
 import { formatTimestamp } from '@/lib/format'
 import { handleServerError } from '@/lib/handle-server-error'
+import { requireServerSuccess } from '@/lib/server-error-message'
 
 import {
   fetchTaskPluginUpstreamModels,
@@ -63,12 +72,8 @@ import {
   type FamilyEntry,
   type TierEntry,
 } from '../lib/model-catalog'
-import type {
-  TaskPluginSettingsView,
-  TaskPluginUpstreamModel,
-} from '../types'
+import type { TaskPluginSettingsView, TaskPluginUpstreamModel } from '../types'
 import { ModelUpdatePreview } from './model-update-preview'
-
 import { SettingsScalarField } from './settings-scalar-field'
 
 type TaskPluginSettingsPanelProps = {
@@ -77,6 +82,17 @@ type TaskPluginSettingsPanelProps = {
 }
 
 type SettingsDraft = Record<string, unknown>
+
+type CatalogDraft = {
+  settings: SettingsDraft
+  models: ModelEntry[]
+  families: FamilyEntry[]
+}
+
+type CatalogAction =
+  | { kind: 'update' }
+  | { kind: 'add'; upstream: string }
+  | { kind: 'add-all' }
 
 let rowId = 0
 
@@ -125,7 +141,9 @@ function readModels(value: unknown): ModelEntry[] {
       id: nextRowId(),
       ...readSyncFields(item),
       name: String(item.name ?? ''),
-      reference_media: item.reference_media as Record<string, unknown> | undefined,
+      reference_media: item.reference_media as
+        | Record<string, unknown>
+        | undefined,
       upstream: String(item.upstream ?? ''),
       resolution: String(item.resolution ?? ''),
       description: String(item.description ?? ''),
@@ -157,7 +175,9 @@ function readFamilies(value: unknown): FamilyEntry[] {
     families.push({
       id: nextRowId(),
       name: String(item.name ?? ''),
-      reference_media: item.reference_media as Record<string, unknown> | undefined,
+      reference_media: item.reference_media as
+        | Record<string, unknown>
+        | undefined,
       defaultResolution: String(item.defaultResolution ?? ''),
       minSeconds: readOptionalNumber(item.minSeconds),
       maxSeconds: readOptionalNumber(item.maxSeconds),
@@ -172,7 +192,9 @@ function toModels(entries: ModelEntry[]): Record<string, unknown>[] {
     .filter((entry) => entry.name.trim() && entry.upstream.trim())
     .map((entry) => ({
       name: entry.name.trim(),
-      ...(entry.reference_media ? { reference_media: entry.reference_media } : {}),
+      ...(entry.reference_media
+        ? { reference_media: entry.reference_media }
+        : {}),
       ...syncFields(entry),
       upstream: entry.upstream.trim(),
       ...(entry.resolution.trim()
@@ -190,7 +212,9 @@ function toFamilies(entries: FamilyEntry[]): Record<string, unknown>[] {
     .filter((entry) => entry.name.trim())
     .map((entry) => ({
       name: entry.name.trim(),
-      ...(entry.reference_media ? { reference_media: entry.reference_media } : {}),
+      ...(entry.reference_media
+        ? { reference_media: entry.reference_media }
+        : {}),
       ...(enabledDefaultResolution(entry).trim()
         ? { defaultResolution: enabledDefaultResolution(entry).trim() }
         : {}),
@@ -214,32 +238,52 @@ function toFamilies(entries: FamilyEntry[]): Record<string, unknown>[] {
     }))
 }
 
-
 export function TaskPluginSettingsPanel(props: TaskPluginSettingsPanelProps) {
   const { t } = useTranslation()
-  const [scope, setScope] = useState(props.channelId ? String(props.channelId) : '')
+  const [scope, setScope] = useState(
+    props.channelId ? String(props.channelId) : ''
+  )
   const [pendingScope, setPendingScope] = useState<string | null>(null)
   const [dirty, setDirty] = useState(false)
+  const scopeBusy =
+    useIsMutating({
+      mutationKey: ['task-plugin-settings', props.pluginKey, scope],
+    }) > 0
   const channelsQuery = useQuery({
     queryKey: ['task-plugin-settings-scopes', props.pluginKey],
-    enabled: props.pluginKey === 'meaicc' && !props.channelId,
     queryFn: async () => {
-      const channels = []
+      const channels = new Map<number, Channel>()
+      let received = 0
       for (let page = 1; ; page++) {
-        const response = await getChannels({ p: page, page_size: 100 })
+        const response = requireServerSuccess(
+          await getChannels({ p: page, page_size: 100 })
+        )
         const items = response.data?.items ?? []
-        channels.push(...items.filter((channel) => {
+        for (const channel of items) {
           const settings = parseChannelSettings(channel.setting)
-          return settings?.task_plugin_key === props.pluginKey || settings?.task_extend_plugin_keys?.includes(props.pluginKey)
-        }))
-        if (items.length < 100) break
+          if (
+            settings?.task_plugin_key === props.pluginKey ||
+            settings?.task_extend_plugin_keys?.includes(props.pluginKey)
+          ) {
+            channels.set(channel.id, channel)
+          }
+        }
+        received += items.length
+        const total = response.data?.total
+        if (!items.length || (typeof total === 'number' && received >= total)) {
+          break
+        }
+        if (items.length < (response.data?.page_size || 100)) break
       }
-      return channels
+      return [...channels.values()]
     },
   })
   const settingsQuery = useQuery({
     queryKey: ['task-plugin-settings', props.pluginKey, scope],
-    queryFn: () => scope ? getTaskPluginSettings(props.pluginKey, Number(scope)) : getTaskPluginSettings(props.pluginKey),
+    queryFn: () =>
+      scope
+        ? getTaskPluginSettings(props.pluginKey, Number(scope))
+        : getTaskPluginSettings(props.pluginKey),
   })
 
   if (settingsQuery.isPending) return <LoadingState />
@@ -257,35 +301,82 @@ export function TaskPluginSettingsPanel(props: TaskPluginSettingsPanelProps) {
       {props.pluginKey === 'meaicc' && !props.channelId && (
         <div className='space-y-1'>
           <Label>{t('Configuration scope')}</Label>
-          <Combobox aria-label={t('Configuration scope')} value={scope || 'global'} options={[
-            { value: 'global', label: t('Global defaults') },
-            ...(channelsQuery.data ?? []).map((channel) => ({ value: String(channel.id), label: channel.name })),
-          ]} onValueChange={(value) => {
-            const next = value === 'global' ? '' : value ?? ''
-            if (next === scope) return
-            if (dirty) setPendingScope(next)
-            else setScope(next)
-          }} />
+          <Combobox
+            disabled={scopeBusy}
+            aria-label={t('Configuration scope')}
+            value={scope || 'global'}
+            options={[
+              { value: 'global', label: t('Global defaults') },
+              ...(channelsQuery.data ?? []).map((channel) => ({
+                value: String(channel.id),
+                label: channel.name,
+              })),
+            ]}
+            onValueChange={(value) => {
+              const next = value === 'global' ? '' : (value ?? '')
+              if (next === scope) return
+              if (dirty) setPendingScope(next)
+              else setScope(next)
+            }}
+          />
         </div>
       )}
-      <TaskPluginSettingsEditor key={`${props.pluginKey}:${scope}`} view={settingsQuery.data} onDirtyChange={setDirty} />
-      <ConfirmDialog open={pendingScope !== null} onOpenChange={(open) => { if (!open) setPendingScope(null) }} title={t('Discard unsaved changes?')} desc={t('Switching configuration scope will discard unsaved changes.')} handleConfirm={() => { setScope(pendingScope ?? ''); setPendingScope(null); setDirty(false) }} />
+      <TaskPluginSettingsEditor
+        key={`${props.pluginKey}:${scope}`}
+        view={settingsQuery.data}
+        channelsQuery={channelsQuery}
+        dirty={dirty}
+        onDirtyChange={setDirty}
+      />
+      <ConfirmDialog
+        open={pendingScope !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingScope(null)
+        }}
+        title={t('Discard unsaved changes?')}
+        desc={t('Switching configuration scope will discard unsaved changes.')}
+        handleConfirm={() => {
+          setScope(pendingScope ?? '')
+          setPendingScope(null)
+          setDirty(false)
+        }}
+      />
     </div>
   )
 }
 
-function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView; onDirtyChange: (dirty: boolean) => void }) {
+function TaskPluginSettingsEditor(props: {
+  view: TaskPluginSettingsView
+  channelsQuery: UseQueryResult<Channel[], Error>
+  dirty: boolean
+  onDirtyChange: (dirty: boolean) => void
+}) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
-  const [draft, setDraft] = useState<SettingsDraft>(() => ({
+  const inheritanceId = useId()
+  const [savedView, setSavedView] = useState(props.view)
+  const [draft, setDraftState] = useState<SettingsDraft>(() => ({
     ...props.view.settings,
   }))
-  const [models, setModels] = useState<ModelEntry[]>(() =>
+  const [models, setModelsState] = useState<ModelEntry[]>(() =>
     readModels(props.view.settings.models)
   )
-  const [families, setFamilies] = useState<FamilyEntry[]>(() =>
+  const [families, setFamiliesState] = useState<FamilyEntry[]>(() =>
     readFamilies(props.view.settings.families)
   )
+
+  const setModels = (next: SetStateAction<ModelEntry[]>) => {
+    props.onDirtyChange(true)
+    setModelsState(next)
+  }
+  const setFamilies = (next: SetStateAction<FamilyEntry[]>) => {
+    props.onDirtyChange(true)
+    setFamiliesState(next)
+  }
+  const setDraft = (next: SetStateAction<SettingsDraft>) => {
+    props.onDirtyChange(true)
+    setDraftState(next)
+  }
 
   const invalidate = () => {
     queryClient.invalidateQueries({ queryKey: ['task-plugin-settings'] })
@@ -302,20 +393,35 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView; onDirty
   const [preview, setPreview] = useState(false)
   const [search, setSearch] = useState('')
   const [independent, setIndependent] = useState(!props.view.inherited)
+  const [pendingAction, setPendingAction] = useState<CatalogAction | null>(null)
+  const [configurationStart, setConfigurationStart] = useState('copy')
+  const [restoreOpen, setRestoreOpen] = useState(false)
+  const inherited = Boolean(props.view.channel_id && !independent)
+  const mutationKey = [
+    'task-plugin-settings',
+    props.view.plugin_key,
+    props.view.channel_id ? String(props.view.channel_id) : '',
+  ]
   const saveMutation = useMutation({
-    mutationFn: (next: { models: ModelEntry[]; families: FamilyEntry[] }) =>
-      updateTaskPluginSettings(props.view.plugin_key, {
-        ...draft,
-        models: toModels(next.models),
-        families: toFamilies(next.families),
-      }, props.view.channel_id),
+    mutationKey,
+    mutationFn: (next: CatalogDraft) =>
+      updateTaskPluginSettings(
+        props.view.plugin_key,
+        {
+          ...next.settings,
+          models: toModels(next.models),
+          families: toFamilies(next.families),
+        },
+        props.view.channel_id
+      ),
     onSuccess: (view) => {
       props.onDirtyChange(false)
+      setSavedView(view)
       setIndependent(!view.inherited)
       setPreview(false)
-      setDraft({ ...view.settings })
-      setModels(readModels(view.settings.models))
-      setFamilies(readFamilies(view.settings.families))
+      setDraftState({ ...view.settings })
+      setModelsState(readModels(view.settings.models))
+      setFamiliesState(readFamilies(view.settings.families))
       toast.success(t('Plugin settings saved'))
       invalidate()
     },
@@ -323,13 +429,17 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView; onDirty
   })
 
   const resetMutation = useMutation({
-    mutationFn: () => resetTaskPluginSettings(props.view.plugin_key, props.view.channel_id),
+    mutationKey,
+    mutationFn: () =>
+      resetTaskPluginSettings(props.view.plugin_key, props.view.channel_id),
     onSuccess: (view) => {
       props.onDirtyChange(false)
+      setSavedView(view)
+      setRestoreOpen(false)
       setIndependent(!view.inherited)
-      setDraft({ ...view.settings })
-      setModels(readModels(view.settings.models))
-      setFamilies(readFamilies(view.settings.families))
+      setDraftState({ ...view.settings })
+      setModelsState(readModels(view.settings.models))
+      setFamiliesState(readFamilies(view.settings.families))
       toast.success(t('Plugin settings reset'))
       invalidate()
     },
@@ -339,43 +449,58 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView; onDirty
   // Clearing the catalogue drops both the standalone rows and every family,
   // so the plugin publishes nothing until models are configured again.
   const clearModelsMutation = useMutation({
+    mutationKey,
     mutationFn: () =>
-      updateTaskPluginSettings(props.view.plugin_key, {
-        ...draft,
-        models: [],
-        families: [],
-      }, props.view.channel_id),
+      updateTaskPluginSettings(
+        props.view.plugin_key,
+        {
+          ...draft,
+          models: [],
+          families: [],
+        },
+        props.view.channel_id
+      ),
     onSuccess: (view) => {
       props.onDirtyChange(false)
+      setSavedView(view)
       setIndependent(true)
-      setDraft({ ...view.settings })
-      setModels([])
-      setFamilies([])
+      setDraftState({ ...view.settings })
+      setModelsState([])
+      setFamiliesState([])
       toast.success(t('Cleared all configured models'))
       invalidate()
     },
     onError: (error) => handleServerError(error),
   })
 
-  const channelsQuery = useQuery({
-    queryKey: ['task-plugin-settings-channels', props.view.plugin_key],
-    queryFn: () => getChannels({ p: 1, page_size: 100 }),
-  })
-  // Only channels bound to this plugin can read its upstream catalogue; the
-  // binding lives in the channel setting JSON.
-  const channels = (channelsQuery.data?.data?.items ?? []).filter(
-    (channel) =>
-      parseChannelSettings(channel.setting)?.task_plugin_key ===
-        props.view.plugin_key ||
-      (
-        parseChannelSettings(channel.setting)?.task_extend_plugin_keys ?? []
-      ).includes(props.view.plugin_key)
-  )
+  const channels = props.channelsQuery.data ?? []
   const [chosenChannel, setSyncChannel] = useState('')
   const syncChannel =
     (props.view.channel_id ? String(props.view.channel_id) : chosenChannel) ||
     (meaicc && channels.length === 1 ? String(channels[0]?.id ?? '') : '')
   const channel = Number(syncChannel)
+  const activeChannel = useRef<number | null>(channel)
+  useEffect(() => {
+    activeChannel.current = channel
+    return () => {
+      activeChannel.current = null
+    }
+  }, [channel])
+  const channelOptions = channels.map((item) => ({
+    value: String(item.id),
+    label: item.name,
+  }))
+  if (
+    props.view.channel_id &&
+    !channelOptions.some((item) => item.value === syncChannel)
+  ) {
+    channelOptions.push({
+      value: syncChannel,
+      label: t('Channel ID: {{id}}', { id: channel }),
+    })
+  }
+  const channelName =
+    channelOptions.find((item) => item.value === syncChannel)?.label ?? ''
   const catalogKey = ['plugin-catalog', props.view.plugin_key, channel]
   const savedQuery = useQuery({
     queryKey: catalogKey,
@@ -400,22 +525,35 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView; onDirty
       .join(' · '),
   }))
   const syncMutation = useMutation({
-    mutationFn: (update: boolean) =>
-      fetchTaskPluginUpstreamModels(props.view.plugin_key, channel).then(
-        (data) => ({ data, update })
-      ),
-    onSuccess: ({ data, update }) => {
-      queryClient.setQueryData(catalogKey, data)
+    mutationFn: async (request: { channel: number; update: boolean }) => {
+      await queryClient.cancelQueries({
+        queryKey: ['plugin-catalog', props.view.plugin_key, request.channel],
+      })
+      return fetchTaskPluginUpstreamModels(
+        props.view.plugin_key,
+        request.channel
+      )
+    },
+    onSuccess: (data, request) => {
+      queryClient.setQueryData(
+        ['plugin-catalog', props.view.plugin_key, request.channel],
+        data
+      )
+      if (activeChannel.current !== request.channel) return
       setSearch('')
       toast.success(
         t('Fetched {{count}} upstream models', { count: data.models.length })
       )
-      if (update && !data.metadata_warning) setPreview(true)
+      if (request.update && !data.metadata_warning) setPreview(true)
     },
     onError: (error) => handleServerError(error),
   })
 
-  const save = (nextModels: ModelEntry[], nextFamilies: FamilyEntry[]) => {
+  const save = (
+    nextModels: ModelEntry[],
+    nextFamilies: FamilyEntry[],
+    settings = draft
+  ) => {
     if (meaicc && nextFamilies.some(duplicateResolution)) {
       toast.error(t('Duplicate resolution'))
       return
@@ -431,7 +569,11 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView; onDirty
       toast.error(t('Select a resolution before saving.'))
       return
     }
-    saveMutation.mutate({ models: nextModels, families: nextFamilies })
+    saveMutation.mutate({
+      settings,
+      models: nextModels,
+      families: nextFamilies,
+    })
   }
   const newModel = (upstream: string) => {
     const row = {
@@ -445,13 +587,14 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView; onDirty
     if (!meaicc || !detail || !catalog?.model_details?.length) return row
     return { ...selectUpstream(row, upstream, detail, channel), name: upstream }
   }
-  const applySyncedModels = () => {
+  const applySyncedModels = (base: CatalogDraft) => {
     const configured = new Set([
-      ...models.map((row) => row.name.trim()),
-      ...families.map((row) => row.name.trim()),
-      ...[...models, ...families.flatMap((family) => family.tiers)].map((row) =>
-        row.upstream.trim()
-      ),
+      ...base.models.map((row) => row.name.trim()),
+      ...base.families.map((row) => row.name.trim()),
+      ...[
+        ...base.models,
+        ...base.families.flatMap((family) => family.tiers),
+      ].map((row) => row.upstream.trim()),
     ])
     const additions = syncModels
       .map((upstream) => upstream.trim())
@@ -461,14 +604,16 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView; onDirty
       toast.info(t('All fetched models are already configured'))
       return
     }
-    const next = [...models, ...additions]
-    save(next, families)
+    const next = [...base.models, ...additions]
+    setModels(next)
+    save(next, base.families, base.settings)
   }
 
   const busy =
     saveMutation.isPending ||
     resetMutation.isPending ||
     clearModelsMutation.isPending
+  const editingDisabled = inherited || busy || syncMutation.isPending
   const filtered = [...syncDetails.values()].filter((item) =>
     [item.id, ...item.resolutions, item.description, item.duration]
       .join(' ')
@@ -490,26 +635,203 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView; onDirty
       )
   )
 
-  const addSyncedModel = (upstream: string) => {
-    setModels((current) => {
-      if (current.some((entry) => entry.upstream === upstream)) return current
-      return [...current, newModel(upstream)]
-    })
+  const beginIndependent = (empty: boolean): CatalogDraft => {
+    const base = {
+      settings: { ...draft },
+      models: empty ? [] : models,
+      families: empty ? [] : families,
+    }
+    setIndependent(true)
+    setModelsState(base.models)
+    setFamiliesState(base.families)
+    props.onDirtyChange(true)
+    return base
+  }
+
+  const runCatalogAction = (action: CatalogAction, base: CatalogDraft) => {
+    if (action.kind === 'update') {
+      syncMutation.mutate({ channel, update: true })
+      return
+    }
+    if (action.kind === 'add-all') {
+      applySyncedModels(base)
+      return
+    }
+    if (base.models.some((entry) => entry.upstream === action.upstream)) return
+    setModels([...base.models, newModel(action.upstream)])
+  }
+
+  const requestCatalogAction = (action: CatalogAction) => {
+    if (busy || syncMutation.isPending || savedQuery.isFetching) return
+    if (inherited) {
+      setConfigurationStart('copy')
+      setPendingAction(action)
+      return
+    }
+    runCatalogAction(action, { settings: draft, models, families })
+  }
+
+  const discardIndependentDraft = () => {
+    setIndependent(false)
+    setDraftState({ ...savedView.settings })
+    setModelsState(readModels(savedView.settings.models))
+    setFamiliesState(readFamilies(savedView.settings.families))
+    setPreview(false)
+    props.onDirtyChange(false)
+  }
+
+  let actionDescription = t(
+    'Add this upstream model to the draft. Changes take effect after saving.'
+  )
+  let actionConfirmText = t('Continue and add')
+  if (pendingAction?.kind === 'update') {
+    actionDescription = t(
+      'Fetch upstream models and preview changes. Changes take effect after saving.'
+    )
+    actionConfirmText = t('Continue and preview')
+  } else if (pendingAction?.kind === 'add-all') {
+    actionDescription = t(
+      'Add missing upstream models and immediately save this channel configuration, including other unsaved changes.'
+    )
+    actionConfirmText = t('Add and save')
   }
 
   return (
-    <div className='space-y-6' onChangeCapture={() => props.onDirtyChange(true)} onClickCapture={(event) => { if ((event.target as Element).closest('button')) props.onDirtyChange(true) }}>
+    <div className='space-y-6'>
       {props.view.channel_id && (
-        <div className='flex flex-wrap items-center gap-2'>
-          <Badge>{independent ? t('Independent configuration') : t('Inherit global configuration')}</Badge>
-          {!independent && <>
-            <Button type='button' variant='outline' onClick={() => { setIndependent(true); props.onDirtyChange(true) }}>{t('Copy global configuration')}</Button>
-            <Button type='button' variant='outline' onClick={() => { setIndependent(true); setModels([]); setFamilies([]); props.onDirtyChange(true) }}>{t('Start with empty configuration')}</Button>
-          </>}
-          {independent && <Button type='button' variant='outline' disabled={busy} onClick={() => resetMutation.mutate()}>{t('Restore global inheritance')}</Button>}
+        <div className='space-y-2'>
+          <div className='flex flex-wrap items-center gap-2'>
+            <Badge>
+              {independent
+                ? t('Independent channel configuration')
+                : t('Inherit global configuration')}
+            </Badge>
+            {props.dirty && (
+              <Badge variant='outline'>{t('Unsaved changes')}</Badge>
+            )}
+            {!independent && (
+              <>
+                <Button
+                  type='button'
+                  variant='outline'
+                  disabled={busy || syncMutation.isPending}
+                  onClick={() => beginIndependent(false)}
+                >
+                  {t('Copy global configuration')}
+                </Button>
+                <Button
+                  type='button'
+                  variant='outline'
+                  disabled={busy || syncMutation.isPending}
+                  onClick={() => beginIndependent(true)}
+                >
+                  {t('Start with empty configuration')}
+                </Button>
+              </>
+            )}
+            {independent && savedView.inherited && (
+              <Button
+                type='button'
+                variant='outline'
+                disabled={busy || syncMutation.isPending}
+                onClick={discardIndependentDraft}
+              >
+                {t('Discard independent configuration draft')}
+              </Button>
+            )}
+            {independent && !savedView.inherited && (
+              <Button
+                type='button'
+                variant='outline'
+                disabled={busy || syncMutation.isPending}
+                onClick={() => setRestoreOpen(true)}
+              >
+                {t('Restore global inheritance')}
+              </Button>
+            )}
+          </div>
+          {inherited && (
+            <p
+              id={inheritanceId}
+              role='status'
+              className='rounded-lg border p-3 text-sm'
+            >
+              {t(
+                'This channel inherits global settings. Fetch and inspect upstream models freely; choose Copy global configuration or Start with empty configuration to edit.'
+              )}
+            </p>
+          )}
+          {independent && savedView.inherited && (
+            <p role='status' className='text-muted-foreground text-sm'>
+              {t(
+                'Changes take effect after saving. This channel still uses global settings.'
+              )}
+            </p>
+          )}
         </div>
       )}
-      <fieldset className='min-w-0 space-y-6' disabled={Boolean(props.view.channel_id && !independent)}>
+      <ConfirmDialog
+        open={pendingAction !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingAction(null)
+        }}
+        title={t('Enable independent channel configuration')}
+        desc={
+          <div className='space-y-2'>
+            <p>{channelName}</p>
+            <p>{actionDescription}</p>
+          </div>
+        }
+        confirmText={actionConfirmText}
+        handleConfirm={() => {
+          if (!pendingAction || busy || syncMutation.isPending) return
+          const action = pendingAction
+          const base = beginIndependent(configurationStart === 'empty')
+          setPendingAction(null)
+          runCatalogAction(action, base)
+        }}
+      >
+        <RadioGroup
+          aria-label={t('Configuration starting point')}
+          value={configurationStart}
+          onValueChange={(value) => {
+            if (value === 'copy' || value === 'empty') {
+              setConfigurationStart(value)
+            }
+          }}
+        >
+          <Label>
+            <RadioGroupItem value='copy' />
+            {t('Copy global configuration')}
+          </Label>
+          <p className='text-muted-foreground text-sm'>
+            {t(
+              'Use the displayed global settings as the starting point for this channel.'
+            )}
+          </p>
+          <Label>
+            <RadioGroupItem value='empty' />
+            {t('Start with empty configuration')}
+          </Label>
+          <p className='text-muted-foreground text-sm'>
+            {t(
+              'Clear standalone models and model families while keeping other settings.'
+            )}
+          </p>
+        </RadioGroup>
+      </ConfirmDialog>
+      <ConfirmDialog
+        open={restoreOpen}
+        onOpenChange={setRestoreOpen}
+        title={t('Restore global inheritance')}
+        desc={t(
+          'This removes the saved channel configuration and unsaved changes. The channel will use global settings immediately.'
+        )}
+        confirmText={t('Restore global inheritance')}
+        destructive
+        isLoading={resetMutation.isPending}
+        handleConfirm={() => resetMutation.mutate()}
+      />
       {props.view.settings_error && (
         <div className='border-destructive/40 bg-destructive/5 text-destructive rounded-lg border p-3 text-sm'>
           {t('Stored settings could not be applied: {{error}}', {
@@ -534,12 +856,14 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView; onDirty
           <div className='min-w-56 flex-1 space-y-1'>
             <Label>{t('Channel')}</Label>
             <Combobox
-              options={channels.map((channel) => ({
-                value: String(channel.id),
-                label: channel.name,
-              }))}
+              options={channelOptions}
               value={syncChannel}
-              disabled={syncMutation.isPending || Boolean(props.view.channel_id)}
+              disabled={
+                busy ||
+                syncMutation.isPending ||
+                Boolean(props.view.channel_id) ||
+                pendingAction !== null
+              }
               onValueChange={(value) => {
                 setSyncChannel(value ?? '')
                 setSearch('')
@@ -558,7 +882,7 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView; onDirty
               savedQuery.isFetching ||
               busy
             }
-            onClick={() => syncMutation.mutate(false)}
+            onClick={() => syncMutation.mutate({ channel, update: false })}
           >
             <RefreshCw aria-hidden='true' />
             {meaicc ? t('Fetch models') : t('Fetch')}
@@ -573,12 +897,26 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView; onDirty
                 savedQuery.isFetching ||
                 busy
               }
-              onClick={() => syncMutation.mutate(true)}
+              onClick={() => requestCatalogAction({ kind: 'update' })}
             >
               {t('Update models')}
             </Button>
           )}
-          {savedQuery.isFetching && <LoadingState />}
+          {(savedQuery.isFetching || syncMutation.isPending) && (
+            <LoadingState />
+          )}
+          {props.channelsQuery.isPending && <LoadingState />}
+          {props.channelsQuery.isError && (
+            <ErrorState
+              description={props.channelsQuery.error.message}
+              onRetry={() => void props.channelsQuery.refetch()}
+            />
+          )}
+          {props.channelsQuery.isSuccess &&
+            !channels.length &&
+            !props.view.channel_id && (
+              <EmptyState title={t('No bound channels')} />
+            )}
           {savedQuery.isError && (
             <ErrorState
               description={savedQuery.error.message}
@@ -620,12 +958,14 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView; onDirty
                 disabled={
                   clearModelsMutation.isPending ||
                   saveMutation.isPending ||
-                  resetMutation.isPending
+                  resetMutation.isPending ||
+                  syncMutation.isPending ||
+                  savedQuery.isFetching
                 }
-                onClick={applySyncedModels}
+                onClick={() => requestCatalogAction({ kind: 'add-all' })}
               >
                 <Plus aria-hidden='true' />
-                {t('Configure all fetched models')}
+                {t('Add all models and save')}
               </Button>
               <span className='text-muted-foreground text-xs'>
                 {t('Adds every fetched model row and saves the settings.')}
@@ -711,509 +1051,550 @@ function TaskPluginSettingsEditor(props: { view: TaskPluginSettingsView; onDirty
                       type='button'
                       size='sm'
                       variant='ghost'
-                      onClick={() => addSyncedModel(item.id)}
+                      disabled={
+                        busy || syncMutation.isPending || savedQuery.isFetching
+                      }
+                      onClick={() =>
+                        requestCatalogAction({ kind: 'add', upstream: item.id })
+                      }
                     >
-                      {t('Add')}
+                      {t('Add to model list')}
                     </Button>
                   ),
                 },
               ]}
             />
+            {filtered.length === 0 && (
+              <EmptyState title={t('No matching models')} />
+            )}
           </div>
+        )}
+        {catalog && syncModels.length === 0 && (
+          <EmptyState title={t('No upstream models')} />
         )}
       </section>
 
-      <section className='space-y-3' aria-label={t('Standalone models')}>
-        <div className='flex flex-wrap items-center justify-between gap-2'>
-          <div>
-            <h3 className='text-sm font-medium'>{t('Standalone models')}</h3>
-            <p className='text-muted-foreground text-xs'>
-              {t(
-                'These entries are the complete standalone model list; remove a row to stop publishing that model.'
-              )}
-            </p>
+      <fieldset
+        className='min-w-0 space-y-6'
+        disabled={editingDisabled}
+        aria-describedby={inherited ? inheritanceId : undefined}
+      >
+        <section className='space-y-3' aria-label={t('Standalone models')}>
+          <div className='flex flex-wrap items-center justify-between gap-2'>
+            <div>
+              <h3 className='flex items-center gap-2 text-sm font-medium'>
+                {t('Standalone models')}
+                {inherited && <Badge variant='outline'>{t('Read only')}</Badge>}
+              </h3>
+              <p className='text-muted-foreground text-xs'>
+                {t(
+                  'These entries are the complete standalone model list; remove a row to stop publishing that model.'
+                )}
+              </p>
+            </div>
+            <Button
+              type='button'
+              variant='outline'
+              size='sm'
+              onClick={() =>
+                setModels((current) => [
+                  ...current,
+                  {
+                    id: nextRowId(),
+                    name: '',
+                    upstream: '',
+                    resolution: '',
+                    enabled: true,
+                  },
+                ])
+              }
+            >
+              <Plus aria-hidden='true' />
+              {t('Add model')}
+            </Button>
           </div>
-          <Button
-            type='button'
-            variant='outline'
-            size='sm'
-            onClick={() =>
-              setModels((current) => [
-                ...current,
-                {
-                  id: nextRowId(),
-                  name: '',
-                  upstream: '',
-                  resolution: '',
-                  enabled: true,
-                },
-              ])
-            }
-          >
-            <Plus aria-hidden='true' />
-            {t('Add model')}
-          </Button>
-        </div>
-        {models.length === 0 ? (
-          <EmptyState title={t('No standalone models')} />
-        ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{t('Client model')}</TableHead>
-                <TableHead>{t('Upstream model')}</TableHead>
-                <TableHead>{t('Resolution')}</TableHead>
-                {meaicc && <TableHead>{t('Supported duration')}</TableHead>}
-                <TableHead>{t('Parameter instructions')}</TableHead>
-                <TableHead>{t('Enabled')}</TableHead>
-                <TableHead className='text-right'>{t('Actions')}</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {models.map((entry) => (
-                <TableRow key={entry.id}>
-                  <TableCell>
-                    <Input
-                      aria-label={t('Client model')}
-                      value={entry.name}
-                      onChange={(event) =>
+          {models.length === 0 ? (
+            <EmptyState title={t('No standalone models')} />
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{t('Client model')}</TableHead>
+                  <TableHead>{t('Upstream model')}</TableHead>
+                  <TableHead>{t('Resolution')}</TableHead>
+                  {meaicc && <TableHead>{t('Supported duration')}</TableHead>}
+                  <TableHead>{t('Parameter instructions')}</TableHead>
+                  <TableHead>{t('Enabled')}</TableHead>
+                  <TableHead className='text-right'>{t('Actions')}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {models.map((entry) => (
+                  <TableRow key={entry.id}>
+                    <TableCell>
+                      <Input
+                        aria-label={t('Client model')}
+                        value={entry.name}
+                        onChange={(event) =>
+                          setModels((current) =>
+                            current.map((item) =>
+                              item.id === entry.id
+                                ? { ...item, name: event.target.value }
+                                : item
+                            )
+                          )
+                        }
+                      />
+                    </TableCell>
+                    <MappingCells
+                      disabled={editingDisabled}
+                      options={upstreamOptions}
+                      row={entry}
+                      channel={channel}
+                      meaicc={meaicc}
+                      details={syncDetails}
+                      onChange={(row) =>
                         setModels((current) =>
                           current.map((item) =>
                             item.id === entry.id
-                              ? { ...item, name: event.target.value }
+                              ? {
+                                  ...row,
+                                  name:
+                                    item.name ||
+                                    (syncDetails.has(row.upstream)
+                                      ? row.upstream
+                                      : ''),
+                                }
                               : item
                           )
                         )
                       }
                     />
-                  </TableCell>
-                  <MappingCells
-                    options={upstreamOptions}
-                    row={entry}
-                    channel={channel}
-                    meaicc={meaicc}
-                    details={syncDetails}
-                    onChange={(row) =>
-                      setModels((current) =>
-                        current.map((item) =>
-                          item.id === entry.id
-                            ? {
-                                ...row,
-                                name:
-                                  item.name ||
-                                  (syncDetails.has(row.upstream)
-                                    ? row.upstream
-                                    : ''),
-                              }
-                            : item
-                        )
-                      )
-                    }
-                  />
-                  <TableCell>
-                    <Button
-                      type='button'
-                      variant={entry.enabled ? 'secondary' : 'ghost'}
-                      size='sm'
-                      aria-pressed={entry.enabled}
-                      onClick={() =>
-                        setModels((current) =>
-                          current.map((item) =>
-                            item.id === entry.id
-                              ? { ...item, enabled: !item.enabled }
-                              : item
+                    <TableCell>
+                      <Button
+                        type='button'
+                        variant={entry.enabled ? 'secondary' : 'ghost'}
+                        size='sm'
+                        aria-pressed={entry.enabled}
+                        onClick={() =>
+                          setModels((current) =>
+                            current.map((item) =>
+                              item.id === entry.id
+                                ? { ...item, enabled: !item.enabled }
+                                : item
+                            )
                           )
-                        )
-                      }
-                    >
-                      {entry.enabled ? t('Enabled') : t('Disabled')}
-                    </Button>
-                  </TableCell>
-                  <TableCell className='text-right'>
+                        }
+                      >
+                        {entry.enabled ? t('Enabled') : t('Disabled')}
+                      </Button>
+                    </TableCell>
+                    <TableCell className='text-right'>
+                      <Button
+                        type='button'
+                        variant='ghost'
+                        size='sm'
+                        aria-label={t('Remove')}
+                        onClick={() =>
+                          setModels((current) =>
+                            current.filter((item) => item.id !== entry.id)
+                          )
+                        }
+                      >
+                        <Trash2 aria-hidden='true' />
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </section>
+
+        <section className='space-y-3' aria-label={t('Model families')}>
+          <div className='flex flex-wrap items-center justify-between gap-2'>
+            <div>
+              <h3 className='flex items-center gap-2 text-sm font-medium'>
+                {t('Model families')}
+                {inherited && <Badge variant='outline'>{t('Read only')}</Badge>}
+              </h3>
+              <p className='text-muted-foreground text-xs'>
+                {t(
+                  'A family maps each resolution to its own upstream model. Turn a tier off to stop offering and billing it.'
+                )}
+              </p>
+            </div>
+            <Button
+              type='button'
+              variant='outline'
+              size='sm'
+              onClick={() =>
+                setFamilies((current) => [
+                  ...current,
+                  {
+                    id: nextRowId(),
+                    name: '',
+                    defaultResolution: '',
+                    tiers: [],
+                  },
+                ])
+              }
+            >
+              <Plus aria-hidden='true' />
+              {t('Add family')}
+            </Button>
+          </div>
+          {families.length === 0 ? (
+            <EmptyState title={t('No model families')} />
+          ) : (
+            <div className='space-y-4'>
+              {families.map((family) => (
+                <div
+                  key={family.id}
+                  className='space-y-3 rounded-lg border p-3'
+                >
+                  <div className='flex flex-wrap items-end gap-2'>
+                    <div className='min-w-40 flex-1 space-y-1'>
+                      <Label>{t('Family model')}</Label>
+                      <Input
+                        aria-label={t('Family model')}
+                        value={family.name}
+                        onChange={(event) =>
+                          setFamilies((current) =>
+                            current.map((item) =>
+                              item.id === family.id
+                                ? { ...item, name: event.target.value }
+                                : item
+                            )
+                          )
+                        }
+                      />
+                    </div>
+                    <div className='min-w-40 flex-1 space-y-1'>
+                      <Label>{t('Default resolution')}</Label>
+                      <Combobox
+                        disabled={editingDisabled}
+                        aria-label={t('Default resolution')}
+                        options={family.tiers
+                          .filter((tier) => tier.enabled && tier.resolution)
+                          .map((tier) => ({
+                            value: tier.resolution,
+                            label: tier.resolution,
+                          }))}
+                        value={enabledDefaultResolution(family)}
+                        onValueChange={(value) =>
+                          setFamilies((current) =>
+                            current.map((item) =>
+                              item.id === family.id
+                                ? {
+                                    ...item,
+                                    defaultResolution: value ?? '',
+                                  }
+                                : item
+                            )
+                          )
+                        }
+                      />
+                    </div>
+                    <div className='w-24 space-y-1'>
+                      <Label>{t('Min seconds')}</Label>
+                      <Input
+                        type='number'
+                        min={1}
+                        aria-label={t('Min seconds')}
+                        value={
+                          family.minSeconds === undefined
+                            ? ''
+                            : String(family.minSeconds)
+                        }
+                        onChange={(event) => {
+                          const value = event.target.value.trim()
+                          const seconds =
+                            value === '' ? undefined : Number(value)
+                          setFamilies((current) =>
+                            current.map((item) =>
+                              item.id === family.id
+                                ? {
+                                    ...item,
+                                    minSeconds:
+                                      seconds !== undefined &&
+                                      Number.isFinite(seconds)
+                                        ? seconds
+                                        : undefined,
+                                  }
+                                : item
+                            )
+                          )
+                        }}
+                      />
+                    </div>
+                    <div className='w-24 space-y-1'>
+                      <Label>{t('Max seconds')}</Label>
+                      <Input
+                        type='number'
+                        min={1}
+                        aria-label={t('Max seconds')}
+                        value={
+                          family.maxSeconds === undefined
+                            ? ''
+                            : String(family.maxSeconds)
+                        }
+                        onChange={(event) => {
+                          const value = event.target.value.trim()
+                          const seconds =
+                            value === '' ? undefined : Number(value)
+                          setFamilies((current) =>
+                            current.map((item) =>
+                              item.id === family.id
+                                ? {
+                                    ...item,
+                                    maxSeconds:
+                                      seconds !== undefined &&
+                                      Number.isFinite(seconds)
+                                        ? seconds
+                                        : undefined,
+                                  }
+                                : item
+                            )
+                          )
+                        }}
+                      />
+                    </div>
                     <Button
                       type='button'
                       variant='ghost'
                       size='sm'
                       aria-label={t('Remove')}
                       onClick={() =>
-                        setModels((current) =>
-                          current.filter((item) => item.id !== entry.id)
+                        setFamilies((current) =>
+                          current.filter((item) => item.id !== family.id)
                         )
                       }
                     >
                       <Trash2 aria-hidden='true' />
                     </Button>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        )}
-      </section>
-
-      <section className='space-y-3' aria-label={t('Model families')}>
-        <div className='flex flex-wrap items-center justify-between gap-2'>
-          <div>
-            <h3 className='text-sm font-medium'>{t('Model families')}</h3>
-            <p className='text-muted-foreground text-xs'>
-              {t(
-                'A family maps each resolution to its own upstream model. Turn a tier off to stop offering and billing it.'
-              )}
-            </p>
-          </div>
-          <Button
-            type='button'
-            variant='outline'
-            size='sm'
-            onClick={() =>
-              setFamilies((current) => [
-                ...current,
-                { id: nextRowId(), name: '', defaultResolution: '', tiers: [] },
-              ])
-            }
-          >
-            <Plus aria-hidden='true' />
-            {t('Add family')}
-          </Button>
-        </div>
-        {families.length === 0 ? (
-          <EmptyState title={t('No model families')} />
-        ) : (
-          <div className='space-y-4'>
-            {families.map((family) => (
-              <div key={family.id} className='space-y-3 rounded-lg border p-3'>
-                <div className='flex flex-wrap items-end gap-2'>
-                  <div className='min-w-40 flex-1 space-y-1'>
-                    <Label>{t('Family model')}</Label>
-                    <Input
-                      aria-label={t('Family model')}
-                      value={family.name}
-                      onChange={(event) =>
-                        setFamilies((current) =>
-                          current.map((item) =>
-                            item.id === family.id
-                              ? { ...item, name: event.target.value }
-                              : item
-                          )
-                        )
-                      }
-                    />
                   </div>
-                  <div className='min-w-40 flex-1 space-y-1'>
-                    <Label>{t('Default resolution')}</Label>
-                    <Combobox
-                      aria-label={t('Default resolution')}
-                      options={family.tiers
-                        .filter((tier) => tier.enabled && tier.resolution)
-                        .map((tier) => ({
-                          value: tier.resolution,
-                          label: tier.resolution,
-                        }))}
-                      value={enabledDefaultResolution(family)}
-                      onValueChange={(value) =>
-                        setFamilies((current) =>
-                          current.map((item) =>
-                            item.id === family.id
-                              ? {
-                                  ...item,
-                                  defaultResolution: value ?? '',
-                                }
-                              : item
-                          )
-                        )
-                      }
-                    />
-                  </div>
-                  <div className='w-24 space-y-1'>
-                    <Label>{t('Min seconds')}</Label>
-                    <Input
-                      type='number'
-                      min={1}
-                      aria-label={t('Min seconds')}
-                      value={
-                        family.minSeconds === undefined
-                          ? ''
-                          : String(family.minSeconds)
-                      }
-                      onChange={(event) => {
-                        const value = event.target.value.trim()
-                        const seconds = value === '' ? undefined : Number(value)
-                        setFamilies((current) =>
-                          current.map((item) =>
-                            item.id === family.id
-                              ? {
-                                  ...item,
-                                  minSeconds:
-                                    seconds !== undefined &&
-                                    Number.isFinite(seconds)
-                                      ? seconds
-                                      : undefined,
-                                }
-                              : item
-                          )
-                        )
-                      }}
-                    />
-                  </div>
-                  <div className='w-24 space-y-1'>
-                    <Label>{t('Max seconds')}</Label>
-                    <Input
-                      type='number'
-                      min={1}
-                      aria-label={t('Max seconds')}
-                      value={
-                        family.maxSeconds === undefined
-                          ? ''
-                          : String(family.maxSeconds)
-                      }
-                      onChange={(event) => {
-                        const value = event.target.value.trim()
-                        const seconds = value === '' ? undefined : Number(value)
-                        setFamilies((current) =>
-                          current.map((item) =>
-                            item.id === family.id
-                              ? {
-                                  ...item,
-                                  maxSeconds:
-                                    seconds !== undefined &&
-                                    Number.isFinite(seconds)
-                                      ? seconds
-                                      : undefined,
-                                }
-                              : item
-                          )
-                        )
-                      }}
-                    />
-                  </div>
-                  <Button
-                    type='button'
-                    variant='ghost'
-                    size='sm'
-                    aria-label={t('Remove')}
-                    onClick={() =>
-                      setFamilies((current) =>
-                        current.filter((item) => item.id !== family.id)
-                      )
-                    }
-                  >
-                    <Trash2 aria-hidden='true' />
-                  </Button>
-                </div>
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>{t('Upstream model')}</TableHead>
-                      <TableHead>{t('Resolution')}</TableHead>
-                      {meaicc && (
-                        <TableHead>{t('Supported duration')}</TableHead>
-                      )}
-                      <TableHead>{t('Parameter instructions')}</TableHead>
-                      <TableHead>{t('Enabled')}</TableHead>
-                      <TableHead className='text-right'>
-                        {t('Actions')}
-                      </TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {family.tiers.map((tier) => (
-                      <TableRow key={tier.id}>
-                        <MappingCells
-                          options={upstreamOptions}
-                          row={tier}
-                          channel={channel}
-                          meaicc={meaicc}
-                          details={syncDetails}
-                          fallback={
-                            family.minSeconds && family.maxSeconds
-                              ? `${family.minSeconds}-${family.maxSeconds}s`
-                              : undefined
-                          }
-                          onChange={(row) =>
-                            setFamilies((current) =>
-                              current.map((item) =>
-                                item.id === family.id
-                                  ? {
-                                      ...item,
-                                      tiers: item.tiers.map((value) =>
-                                        value.id === row.id ? row : value
-                                      ),
-                                    }
-                                  : item
-                              )
-                            )
-                          }
-                        />
-                        <TableCell>
-                          <Button
-                            type='button'
-                            variant={tier.enabled ? 'secondary' : 'ghost'}
-                            size='sm'
-                            aria-pressed={tier.enabled}
-                            onClick={() =>
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>{t('Upstream model')}</TableHead>
+                        <TableHead>{t('Resolution')}</TableHead>
+                        {meaicc && (
+                          <TableHead>{t('Supported duration')}</TableHead>
+                        )}
+                        <TableHead>{t('Parameter instructions')}</TableHead>
+                        <TableHead>{t('Enabled')}</TableHead>
+                        <TableHead className='text-right'>
+                          {t('Actions')}
+                        </TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {family.tiers.map((tier) => (
+                        <TableRow key={tier.id}>
+                          <MappingCells
+                            disabled={editingDisabled}
+                            options={upstreamOptions}
+                            row={tier}
+                            channel={channel}
+                            meaicc={meaicc}
+                            details={syncDetails}
+                            fallback={
+                              family.minSeconds && family.maxSeconds
+                                ? `${family.minSeconds}-${family.maxSeconds}s`
+                                : undefined
+                            }
+                            onChange={(row) =>
                               setFamilies((current) =>
                                 current.map((item) =>
                                   item.id === family.id
                                     ? {
                                         ...item,
-                                        tiers: item.tiers.map((entry) =>
-                                          entry.id === tier.id
-                                            ? {
-                                                ...entry,
-                                                enabled: !entry.enabled,
-                                              }
-                                            : entry
+                                        tiers: item.tiers.map((value) =>
+                                          value.id === row.id ? row : value
                                         ),
                                       }
                                     : item
                                 )
                               )
                             }
-                          >
-                            {tier.enabled ? t('Enabled') : t('Disabled')}
-                          </Button>
-                        </TableCell>
-                        <TableCell className='text-right'>
+                          />
+                          <TableCell>
+                            <Button
+                              type='button'
+                              variant={tier.enabled ? 'secondary' : 'ghost'}
+                              size='sm'
+                              aria-pressed={tier.enabled}
+                              onClick={() =>
+                                setFamilies((current) =>
+                                  current.map((item) =>
+                                    item.id === family.id
+                                      ? {
+                                          ...item,
+                                          tiers: item.tiers.map((entry) =>
+                                            entry.id === tier.id
+                                              ? {
+                                                  ...entry,
+                                                  enabled: !entry.enabled,
+                                                }
+                                              : entry
+                                          ),
+                                        }
+                                      : item
+                                  )
+                                )
+                              }
+                            >
+                              {tier.enabled ? t('Enabled') : t('Disabled')}
+                            </Button>
+                          </TableCell>
+                          <TableCell className='text-right'>
+                            <Button
+                              type='button'
+                              variant='ghost'
+                              size='sm'
+                              aria-label={t('Remove')}
+                              onClick={() =>
+                                setFamilies((current) =>
+                                  current.map((item) =>
+                                    item.id === family.id
+                                      ? {
+                                          ...item,
+                                          tiers: item.tiers.filter(
+                                            (entry) => entry.id !== tier.id
+                                          ),
+                                        }
+                                      : item
+                                  )
+                                )
+                              }
+                            >
+                              <Trash2 aria-hidden='true' />
+                            </Button>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                      <TableRow>
+                        <TableCell colSpan={meaicc ? 6 : 5}>
                           <Button
                             type='button'
                             variant='ghost'
                             size='sm'
-                            aria-label={t('Remove')}
                             onClick={() =>
                               setFamilies((current) =>
                                 current.map((item) =>
                                   item.id === family.id
                                     ? {
                                         ...item,
-                                        tiers: item.tiers.filter(
-                                          (entry) => entry.id !== tier.id
-                                        ),
+                                        tiers: [
+                                          ...item.tiers,
+                                          {
+                                            id: nextRowId(),
+                                            resolution: '',
+                                            upstream: '',
+                                            enabled: true,
+                                          },
+                                        ],
                                       }
                                     : item
                                 )
                               )
                             }
                           >
-                            <Trash2 aria-hidden='true' />
+                            <Plus aria-hidden='true' />
+                            {meaicc ? t('Add resolution') : t('Add tier')}
                           </Button>
                         </TableCell>
                       </TableRow>
-                    ))}
-                    <TableRow>
-                      <TableCell colSpan={meaicc ? 6 : 5}>
-                        <Button
-                          type='button'
-                          variant='ghost'
-                          size='sm'
-                          onClick={() =>
-                            setFamilies((current) =>
-                              current.map((item) =>
-                                item.id === family.id
-                                  ? {
-                                      ...item,
-                                      tiers: [
-                                        ...item.tiers,
-                                        {
-                                          id: nextRowId(),
-                                          resolution: '',
-                                          upstream: '',
-                                          enabled: true,
-                                        },
-                                      ],
-                                    }
-                                  : item
-                              )
-                            )
-                          }
-                        >
-                          <Plus aria-hidden='true' />
-                          {meaicc ? t('Add resolution') : t('Add tier')}
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  </TableBody>
-                </Table>
-              </div>
+                    </TableBody>
+                  </Table>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        {extraFields.length > 0 && (
+          <section className='space-y-3' aria-label={t('Other settings')}>
+            <h3 className='flex items-center gap-2 text-sm font-medium'>
+              {t('Other settings')}
+              {inherited && <Badge variant='outline'>{t('Read only')}</Badge>}
+            </h3>
+            {extraFields.map(([name, field]) => (
+              <SettingsScalarField
+                key={name}
+                name={name}
+                field={field}
+                disabled={editingDisabled}
+                value={draft[name]}
+                onChange={(value) =>
+                  setDraft((current) => ({ ...current, [name]: value }))
+                }
+              />
             ))}
-          </div>
+          </section>
         )}
-      </section>
 
-      {extraFields.length > 0 && (
-        <section className='space-y-3' aria-label={t('Other settings')}>
-          <h3 className='text-sm font-medium'>{t('Other settings')}</h3>
-          {extraFields.map(([name, field]) => (
-            <SettingsScalarField
-              key={name}
-              name={name}
-              field={field}
-              value={draft[name]}
-              onChange={(value) =>
-                setDraft((current) => ({ ...current, [name]: value }))
-              }
-            />
-          ))}
-        </section>
-      )}
+        {savedView.derived_models && savedView.derived_models.length > 0 && (
+          <section className='space-y-2' aria-label={t('Configured models')}>
+            <h3 className='text-sm font-medium'>{t('Configured models')}</h3>
+            <p className='text-muted-foreground text-xs'>
+              {t(
+                'Every model published by this configuration needs its own price before it can be called.'
+              )}
+            </p>
+            <div className='flex flex-wrap gap-2'>
+              {savedView.derived_models.map((model) => (
+                <Badge key={model} variant='secondary' className='font-mono'>
+                  {model}
+                </Badge>
+              ))}
+            </div>
+          </section>
+        )}
 
-      {props.view.derived_models && props.view.derived_models.length > 0 && (
-        <section className='space-y-2' aria-label={t('Configured models')}>
-          <h3 className='text-sm font-medium'>{t('Configured models')}</h3>
-          <p className='text-muted-foreground text-xs'>
-            {t(
-              'Every model published by this configuration needs its own price before it can be called.'
-            )}
-          </p>
-          <div className='flex flex-wrap gap-2'>
-            {props.view.derived_models.map((model) => (
-              <Badge key={model} variant='secondary' className='font-mono'>
-                {model}
-              </Badge>
-            ))}
-          </div>
-        </section>
-      )}
-
-      <div className='flex flex-wrap items-center justify-end gap-2'>
-        <Button
-          type='button'
-          variant='outline'
-          className='text-destructive'
-          disabled={
-            clearModelsMutation.isPending ||
-            saveMutation.isPending ||
-            resetMutation.isPending ||
-            (models.length === 0 && families.length === 0)
-          }
-          onClick={() => clearModelsMutation.mutate()}
-        >
-          <Trash2 aria-hidden='true' />
-          {t('Clear all configured models')}
-        </Button>
-        <Button
-          type='button'
-          variant='ghost'
-          disabled={resetMutation.isPending || saveMutation.isPending}
-          onClick={() => resetMutation.mutate()}
-        >
-          <RotateCcw aria-hidden='true' />
-          {t('Reset to defaults')}
-        </Button>
-        <Button
-          type='button'
-          disabled={saveMutation.isPending || resetMutation.isPending}
-          onClick={() => save(models, families)}
-        >
-          {t('Save')}
-        </Button>
-      </div>
+        <div className='flex flex-wrap items-center justify-end gap-2'>
+          <Button
+            type='button'
+            variant='outline'
+            className='text-destructive'
+            disabled={
+              clearModelsMutation.isPending ||
+              saveMutation.isPending ||
+              resetMutation.isPending ||
+              (models.length === 0 && families.length === 0)
+            }
+            onClick={() => clearModelsMutation.mutate()}
+          >
+            <Trash2 aria-hidden='true' />
+            {t('Clear all configured models')}
+          </Button>
+          {!props.view.channel_id && (
+            <Button
+              type='button'
+              variant='ghost'
+              disabled={resetMutation.isPending || saveMutation.isPending}
+              onClick={() => resetMutation.mutate()}
+            >
+              <RotateCcw aria-hidden='true' />
+              {t('Reset to defaults')}
+            </Button>
+          )}
+          <Button
+            type='button'
+            disabled={saveMutation.isPending || resetMutation.isPending}
+            onClick={() => save(models, families)}
+          >
+            {t('Save')}
+          </Button>
+        </div>
       </fieldset>
     </div>
   )
 }
 
-
 function MappingCells(props: {
+  disabled: boolean
   options: { value: string; label: string; description: string }[]
   row: TierEntry
   details: Map<string, TaskPluginUpstreamModel>
@@ -1235,6 +1616,7 @@ function MappingCells(props: {
       <TableCell>
         <div className='min-w-48 space-y-1'>
           <Combobox
+            disabled={props.disabled}
             aria-label={t('Upstream model')}
             allowCustomValue
             options={props.options}
@@ -1283,6 +1665,7 @@ function MappingCells(props: {
       </TableCell>
       <TableCell>
         <Combobox
+          disabled={props.disabled}
           className='min-w-24'
           aria-label={t('Resolution')}
           allowCustomValue

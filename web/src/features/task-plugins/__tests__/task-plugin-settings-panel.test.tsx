@@ -17,15 +17,27 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import i18next from 'i18next'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 
 import { getChannels } from '@/features/channels/api'
+import zh from '@/i18n/locales/zh.json'
 
 import { TaskPluginSettingsPanel } from '../components/task-plugin-settings-panel'
 import { planUpdate, upstreamMetadata } from '../lib/model-catalog'
-import type { TaskPluginSettingsView } from '../types'
+import type {
+  TaskPluginSettingsView,
+  TaskPluginUpstreamCatalog,
+} from '../types'
 
 const settingsApi = vi.hoisted(() => ({
   getTaskPluginSettings: vi.fn(),
@@ -108,7 +120,7 @@ function makeView(
   }
 }
 
-function renderPanel(view: TaskPluginSettingsView) {
+function renderPanel(view: TaskPluginSettingsView, channelId?: number) {
   cleanup()
   vi.mocked(getTaskPluginSettings).mockResolvedValue(view)
   const queryClient = new QueryClient({
@@ -117,19 +129,541 @@ function renderPanel(view: TaskPluginSettingsView) {
   queryClients.push(queryClient)
   render(
     <QueryClientProvider client={queryClient}>
-      <TaskPluginSettingsPanel pluginKey={view.plugin_key} />
+      <TaskPluginSettingsPanel
+        pluginKey={view.plugin_key}
+        channelId={channelId}
+      />
     </QueryClientProvider>
   )
   return queryClient
 }
 
-afterEach(() => {
+afterEach(async () => {
+  await i18next.changeLanguage('en')
   vi.mocked(getChannels).mockReset().mockResolvedValue({ success: true })
   settingsApi.getTaskPluginSettings.mockReset()
   settingsApi.updateTaskPluginSettings.mockReset()
   settingsApi.fetchTaskPluginUpstreamModels.mockReset()
+  settingsApi.getTaskPluginUpstreamModels
+    .mockReset()
+    .mockResolvedValue({ models: [] })
+  settingsApi.resetTaskPluginSettings.mockReset()
   for (const queryClient of queryClients) queryClient.clear()
   queryClients.length = 0
+})
+
+describe('channel configuration inheritance', () => {
+  test('an inherited channel explains read-only settings while upstream discovery stays available', async () => {
+    renderPanel(makeView({ channel_id: 21, inherited: true }), 21)
+
+    expect(await screen.findByRole('button', { name: 'Save' })).toBeDisabled()
+    expect(screen.getByLabelText('Client model')).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Add model' })).toBeDisabled()
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Fetch models' })).toBeEnabled()
+    )
+    expect(screen.getByRole('button', { name: 'Update models' })).toBeEnabled()
+    expect(
+      screen.getByText(
+        'This channel inherits global settings. Fetch and inspect upstream models freely; choose Copy global configuration or Start with empty configuration to edit.'
+      )
+    ).toBeVisible()
+  })
+
+  test('cancelling an inherited update leaves settings untouched and does not fetch', async () => {
+    renderPanel(makeView({ channel_id: 21, inherited: true }), 21)
+    const user = userEvent.setup()
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Update models' })
+    )
+    const dialog = await screen.findByRole('alertdialog')
+    expect(
+      within(dialog).getByText('Enable independent channel configuration')
+    ).toBeVisible()
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+
+    expect(fetchTaskPluginUpstreamModels).not.toHaveBeenCalled()
+    expect(updateTaskPluginSettings).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+  })
+
+  test('both channel selectors share every page even when the first page has no plugin binding', async () => {
+    const firstPage = Array.from({ length: 100 }, (_, index) => ({
+      id: index + 1,
+      name: `Other channel ${index + 1}`,
+      setting: '{}',
+    }))
+    vi.mocked(getChannels).mockImplementation(
+      async (params) =>
+        ({
+          success: true,
+          data: {
+            items:
+              params?.p === 1
+                ? firstPage
+                : [
+                    {
+                      id: 201,
+                      name: 'Later channel',
+                      setting: JSON.stringify({
+                        task_extend_plugin_keys: ['meaicc'],
+                      }),
+                    },
+                  ],
+            total: 101,
+            page: params?.p ?? 1,
+            page_size: 100,
+          },
+        }) as never
+    )
+    renderPanel(makeView())
+
+    await waitFor(() =>
+      expect(screen.getByRole('combobox', { name: 'Channel' })).toHaveValue(
+        'Later channel'
+      )
+    )
+    const user = userEvent.setup()
+    await user.click(
+      screen.getByRole('combobox', { name: 'Configuration scope' })
+    )
+    expect(
+      await screen.findByRole('option', { name: 'Later channel' })
+    ).toBeVisible()
+    expect(getChannels).toHaveBeenCalledTimes(2)
+  })
+
+  test('fetching an inherited catalog preserves read-only settings and never saves a configuration', async () => {
+    fetchTaskPluginUpstreamModels.mockResolvedValue({
+      models: ['new-video'],
+      model_details: [
+        {
+          id: 'new-video',
+          resolutions: ['720p'],
+          duration: '5-10s',
+          description: 'First frame',
+        },
+      ],
+    })
+    renderPanel(makeView({ channel_id: 21, inherited: true }), 21)
+    const user = userEvent.setup()
+    await user.click(
+      await screen.findByRole('button', { name: 'Fetch models' })
+    )
+
+    expect(await screen.findByText('First frame')).toBeVisible()
+    expect(fetchTaskPluginUpstreamModels).toHaveBeenCalledWith('meaicc', 21)
+    expect(screen.getByLabelText('Client model')).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+    expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument()
+    expect(updateTaskPluginSettings).not.toHaveBeenCalled()
+  })
+
+  test('an inherited update copies the global catalog and saves only after the difference preview is confirmed', async () => {
+    fetchTaskPluginUpstreamModels.mockResolvedValue({
+      models: ['cc-sd2.6-720'],
+      model_details: [
+        { id: 'cc-sd2.6-720', resolutions: ['720p'], duration: '5-30s' },
+      ],
+    })
+    updateTaskPluginSettings.mockResolvedValue(
+      makeView({ channel_id: 21, inherited: false })
+    )
+    renderPanel(makeView({ channel_id: 21, inherited: true }), 21)
+    const user = userEvent.setup()
+    await user.click(
+      await screen.findByRole('button', { name: 'Update models' })
+    )
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', {
+        name: 'Continue and preview',
+      })
+    )
+
+    const preview = await screen.findByRole('alertdialog', {
+      name: 'Update models',
+    })
+    expect(updateTaskPluginSettings).not.toHaveBeenCalled()
+    await user.click(
+      within(preview).getByRole('button', { name: /Save changes/ })
+    )
+    expect(updateTaskPluginSettings).toHaveBeenCalledWith(
+      'meaicc',
+      expect.objectContaining({
+        note: 'hello',
+        models: [
+          expect.objectContaining({
+            name: 'my-model',
+            duration: '5-30s',
+            sourceChannel: 21,
+          }),
+        ],
+      }),
+      21
+    )
+    await waitFor(() =>
+      expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument()
+    )
+  })
+
+  test('starting an update from an empty catalog explains that models must be added and never saves implicitly', async () => {
+    fetchTaskPluginUpstreamModels.mockResolvedValue({ models: ['new-video'] })
+    renderPanel(makeView({ channel_id: 21, inherited: true }), 21)
+    const user = userEvent.setup()
+    await user.click(
+      await screen.findByRole('button', { name: 'Update models' })
+    )
+    const confirmation = await screen.findByRole('alertdialog')
+    await user.click(
+      within(confirmation).getByRole('radio', {
+        name: 'Start with empty configuration',
+      })
+    )
+    await user.click(
+      within(confirmation).getByRole('button', { name: 'Continue and preview' })
+    )
+
+    const preview = await screen.findByRole('alertdialog', {
+      name: 'Update models',
+    })
+    expect(
+      within(preview).getByText(
+        'No configured models to update. Add models to the model list first.'
+      )
+    ).toBeVisible()
+    expect(
+      within(preview).getByRole('button', { name: /Save changes/ })
+    ).toBeDisabled()
+    await user.click(within(preview).getByRole('button', { name: 'Cancel' }))
+    expect(screen.getByText('Unsaved changes')).toBeVisible()
+    expect(updateTaskPluginSettings).not.toHaveBeenCalled()
+    await user.click(
+      screen.getByRole('button', {
+        name: 'Discard independent configuration draft',
+      })
+    )
+    expect(screen.getByLabelText('Client model')).toBeDisabled()
+    expect(settingsApi.resetTaskPluginSettings).not.toHaveBeenCalled()
+  })
+
+  test.each(['copy', 'empty'])(
+    'bulk adding from the %s starting point saves the chosen catalog once with other settings intact',
+    async (start) => {
+      settingsApi.getTaskPluginUpstreamModels.mockResolvedValue({
+        models: ['new-video'],
+      })
+      updateTaskPluginSettings.mockImplementation(async (_key, settings) =>
+        makeView({ channel_id: 21, inherited: false, settings })
+      )
+      renderPanel(makeView({ channel_id: 21, inherited: true }), 21)
+      const user = userEvent.setup()
+      await user.click(
+        await screen.findByRole('button', { name: 'Add all models and save' })
+      )
+      const confirmation = await screen.findByRole('alertdialog')
+      if (start === 'empty') {
+        await user.click(
+          within(confirmation).getByRole('radio', {
+            name: 'Start with empty configuration',
+          })
+        )
+      }
+      await user.click(
+        within(confirmation).getByRole('button', { name: 'Add and save' })
+      )
+
+      await waitFor(() =>
+        expect(updateTaskPluginSettings).toHaveBeenCalledTimes(1)
+      )
+      const [key, settings, channelId] = updateTaskPluginSettings.mock.calls[0]
+      expect([key, channelId]).toEqual(['meaicc', 21])
+      expect(settings.note).toBe('hello')
+      expect(
+        settings.models.map((model: { name: string }) => model.name)
+      ).toEqual(start === 'empty' ? ['new-video'] : ['my-model', 'new-video'])
+      expect(settings.families).toHaveLength(start === 'empty' ? 0 : 1)
+    }
+  )
+
+  test.each(['Add to model list', 'Add all models and save'])(
+    'cancelling %s preserves inherited settings without a write',
+    async (action) => {
+      settingsApi.getTaskPluginUpstreamModels.mockResolvedValue({
+        models: ['new-video'],
+      })
+      renderPanel(makeView({ channel_id: 21, inherited: true }), 21)
+      const user = userEvent.setup()
+      await user.click(await screen.findByRole('button', { name: action }))
+      await user.click(
+        within(await screen.findByRole('alertdialog')).getByRole('button', {
+          name: 'Cancel',
+        })
+      )
+      expect(updateTaskPluginSettings).not.toHaveBeenCalled()
+      expect(fetchTaskPluginUpstreamModels).not.toHaveBeenCalled()
+      expect(screen.getByLabelText('Client model')).toHaveValue('my-model')
+      expect(screen.getByLabelText('Client model')).toBeDisabled()
+      expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument()
+    }
+  )
+
+  test('adding one model from an empty starting point edits only the draft until Save is clicked', async () => {
+    settingsApi.getTaskPluginUpstreamModels.mockResolvedValue({
+      models: ['new-video'],
+    })
+    updateTaskPluginSettings.mockResolvedValue(
+      makeView({ channel_id: 21, inherited: false })
+    )
+    renderPanel(makeView({ channel_id: 21, inherited: true }), 21)
+    const user = userEvent.setup()
+    await user.click(
+      await screen.findByRole('button', { name: 'Add to model list' })
+    )
+    const dialog = await screen.findByRole('alertdialog')
+    await user.click(
+      within(dialog).getByRole('radio', {
+        name: 'Start with empty configuration',
+      })
+    )
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Continue and add' })
+    )
+    expect(screen.getByLabelText('Client model')).toHaveValue('new-video')
+    expect(updateTaskPluginSettings).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    expect(updateTaskPluginSettings).toHaveBeenCalledWith(
+      'meaicc',
+      expect.objectContaining({
+        note: 'hello',
+        models: [{ name: 'new-video', upstream: 'new-video', enabled: true }],
+        families: [],
+      }),
+      21
+    )
+  })
+
+  test('a failed bulk save keeps the independent draft and allows retry', async () => {
+    settingsApi.getTaskPluginUpstreamModels.mockResolvedValue({
+      models: ['new-video'],
+    })
+    updateTaskPluginSettings.mockRejectedValueOnce(
+      new Error('Could not save channel settings')
+    )
+    renderPanel(makeView({ channel_id: 21, inherited: true }), 21)
+    const user = userEvent.setup()
+    await user.click(
+      await screen.findByRole('button', { name: 'Add all models and save' })
+    )
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', {
+        name: 'Add and save',
+      })
+    )
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
+    )
+    expect(screen.getByText('Unsaved changes')).toBeVisible()
+    expect(
+      screen.getByText(
+        'Changes take effect after saving. This channel still uses global settings.'
+      )
+    ).toBeVisible()
+    expect(screen.getAllByLabelText('Client model')).toHaveLength(2)
+    updateTaskPluginSettings.mockResolvedValueOnce(
+      makeView({ channel_id: 21, inherited: false })
+    )
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() =>
+      expect(updateTaskPluginSettings).toHaveBeenCalledTimes(2)
+    )
+    await waitFor(() =>
+      expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument()
+    )
+  })
+
+  test('restoring a saved independent channel requires confirmation before resetting', async () => {
+    settingsApi.resetTaskPluginSettings.mockResolvedValue(
+      makeView({ channel_id: 21, inherited: true })
+    )
+    renderPanel(makeView({ channel_id: 21, inherited: false }), 21)
+    const user = userEvent.setup()
+    await user.click(
+      await screen.findByRole('button', { name: 'Restore global inheritance' })
+    )
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', {
+        name: 'Cancel',
+      })
+    )
+    expect(settingsApi.resetTaskPluginSettings).not.toHaveBeenCalled()
+    await user.click(
+      screen.getByRole('button', { name: 'Restore global inheritance' })
+    )
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', {
+        name: 'Restore global inheritance',
+      })
+    )
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+    )
+    expect(settingsApi.resetTaskPluginSettings).toHaveBeenCalledWith(
+      'meaicc',
+      21
+    )
+  })
+
+  test('a saved catalog read failure can be recovered by explicitly fetching without enabling editing', async () => {
+    settingsApi.getTaskPluginUpstreamModels.mockRejectedValueOnce(
+      new Error('Could not read the saved model list')
+    )
+    fetchTaskPluginUpstreamModels.mockResolvedValue({
+      models: ['new-video'],
+      metadata_warning: 'Upstream metadata unavailable',
+    })
+    renderPanel(makeView({ channel_id: 21, inherited: true }), 21)
+    const user = userEvent.setup()
+    expect(
+      await screen.findByText('Could not read the saved model list')
+    ).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Fetch models' }))
+    expect(
+      await screen.findByText('Upstream metadata unavailable')
+    ).toBeVisible()
+    expect(
+      screen.queryByText('Could not read the saved model list')
+    ).not.toBeInTheDocument()
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+  })
+
+  test('a later-page business failure shows an error rather than a partial channel list', async () => {
+    const firstPage = Array.from({ length: 100 }, (_, index) => ({
+      id: index + 1,
+      name: `Channel ${index + 1}`,
+      setting: JSON.stringify({ task_plugin_key: 'meaicc' }),
+    }))
+    vi.mocked(getChannels).mockImplementation(
+      async (params) =>
+        (params?.p === 1
+          ? {
+              success: true,
+              data: { items: firstPage, total: 101, page_size: 100 },
+            }
+          : {
+              success: false,
+              message: 'Cannot read remaining channels',
+            }) as never
+    )
+    renderPanel(makeView())
+    expect(
+      await screen.findByText('Cannot read remaining channels')
+    ).toBeVisible()
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('combobox', { name: 'Channel' }))
+    expect(
+      screen.queryByRole('option', { name: 'Channel 1' })
+    ).not.toBeInTheDocument()
+  })
+
+  test('searching a catalog does not prompt to discard settings when switching configuration scope', async () => {
+    vi.mocked(getChannels).mockResolvedValue({
+      success: true,
+      data: {
+        items: [
+          {
+            id: 21,
+            name: 'Source channel',
+            setting: JSON.stringify({ task_plugin_key: 'meaicc' }),
+          },
+        ],
+      },
+    } as never)
+    settingsApi.getTaskPluginUpstreamModels.mockResolvedValue({
+      models: ['new-video'],
+    })
+    renderPanel(makeView())
+    const user = userEvent.setup()
+    await user.type(await screen.findByLabelText('Search models'), 'video')
+    await user.click(
+      screen.getByRole('combobox', { name: 'Configuration scope' })
+    )
+    await user.click(
+      await screen.findByRole('option', { name: 'Source channel' })
+    )
+    await waitFor(() =>
+      expect(getTaskPluginSettings).toHaveBeenCalledWith('meaicc', 21)
+    )
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+  })
+
+  test('an update finishing after scope changes cannot open a preview or save in the new scope', async () => {
+    vi.mocked(getChannels).mockResolvedValue({
+      success: true,
+      data: {
+        items: [
+          {
+            id: 21,
+            name: 'Source channel',
+            setting: JSON.stringify({ task_plugin_key: 'meaicc' }),
+          },
+        ],
+      },
+    } as never)
+    let resolveCatalog: (value: TaskPluginUpstreamCatalog) => void = () => {
+      throw new Error('Catalog request has not started')
+    }
+    const response = new Promise<TaskPluginUpstreamCatalog>((resolve) => {
+      resolveCatalog = resolve
+    })
+    fetchTaskPluginUpstreamModels.mockReturnValue(response)
+    renderPanel(makeView())
+    const user = userEvent.setup()
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: 'Update models' })
+      ).toBeEnabled()
+    )
+    await user.click(screen.getByRole('button', { name: 'Update models' }))
+    getTaskPluginSettings.mockResolvedValue(
+      makeView({ channel_id: 21, inherited: true })
+    )
+    await user.click(
+      screen.getByRole('combobox', { name: 'Configuration scope' })
+    )
+    await user.click(
+      await screen.findByRole('option', { name: 'Source channel' })
+    )
+    await screen.findByRole('button', { name: 'Copy global configuration' })
+    await act(async () => resolveCatalog({ models: ['old-response'] }))
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(updateTaskPluginSettings).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+  })
+
+  test('Chinese inheritance and confirmation terminology is translated and responds to language changes', async () => {
+    i18next.addResourceBundle('zh', 'translation', zh.translation, true, true)
+    renderPanel(makeView({ channel_id: 21, inherited: true }), 21)
+    await act(async () => {
+      await i18next.changeLanguage('zh')
+    })
+    expect(await screen.findByText('继承全局配置')).toBeVisible()
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: '更新模型' }))
+    expect(
+      await screen.findByRole('alertdialog', { name: '启用渠道独立配置' })
+    ).toBeVisible()
+    expect(screen.getByRole('radio', { name: '复制全局配置' })).toBeVisible()
+    await act(async () => {
+      await i18next.changeLanguage('en')
+    })
+    expect(
+      screen.getByRole('alertdialog', {
+        name: 'Enable independent channel configuration',
+      })
+    ).toBeVisible()
+  })
 })
 
 describe('TaskPluginSettingsPanel', () => {
@@ -318,7 +852,7 @@ describe('TaskPluginSettingsPanel', () => {
     await user.click(screen.getByRole('button', { name: 'Fetch models' }))
     await user.click(
       await screen.findByRole('button', {
-        name: 'Configure all fetched models',
+        name: 'Add all models and save',
       })
     )
 
@@ -427,7 +961,7 @@ test('searching and selecting an upstream model fills its resolution and instruc
     await screen.findByRole('option', { name: 'Meaicc test channel' })
   )
   await user.click(screen.getByRole('button', { name: 'Fetch models' }))
-  await screen.findByRole('button', { name: 'Configure all fetched models' })
+  await screen.findByRole('button', { name: 'Add all models and save' })
   await user.click(screen.getByRole('button', { name: 'Add model' }))
   const region = screen.getByRole('region', { name: 'Standalone models' })
   const upstream = within(region).getByRole('combobox', {
@@ -448,7 +982,7 @@ test('searching and selecting an upstream model fills its resolution and instruc
   await user.clear(instructions)
   await user.type(instructions, 'Manual instructions')
   await user.click(screen.getByRole('button', { name: 'Fetch models' }))
-  await screen.findByRole('button', { name: 'Configure all fetched models' })
+  await screen.findByRole('button', { name: 'Add all models and save' })
   expect(instructions).toHaveValue('Manual instructions')
 })
 
@@ -600,7 +1134,7 @@ test('conflicting upstream resolution information requires manual confirmation',
     await screen.findByRole('option', { name: 'Meaicc test channel' })
   )
   await user.click(screen.getByRole('button', { name: 'Fetch models' }))
-  await screen.findByRole('button', { name: 'Configure all fetched models' })
+  await screen.findByRole('button', { name: 'Add all models and save' })
   await user.click(screen.getByRole('button', { name: 'Add model' }))
   const region = screen.getByRole('region', { name: 'Standalone models' })
   await user.click(

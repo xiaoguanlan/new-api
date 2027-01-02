@@ -77,6 +77,7 @@ function Combobox(
     if (!props.allowCustomValue) return <OptionCombobox {...props} />
     return (
       <LegacyComboboxInput
+        disabled={props.disabled}
         id={props.id}
         aria-label={props['aria-label']}
         aria-labelledby={props['aria-labelledby']}

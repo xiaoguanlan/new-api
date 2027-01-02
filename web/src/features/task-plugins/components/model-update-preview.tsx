@@ -109,7 +109,13 @@ export function ModelUpdatePreview(props: {
           ))}
         </div>
         {!plan.changes.length ? (
-          <p>{t('No changes')}</p>
+          <p>
+            {props.models.length === 0 && props.families.length === 0
+              ? t(
+                  'No configured models to update. Add models to the model list first.'
+                )
+              : t('No changes')}
+          </p>
         ) : (
           <StaticDataTable
             data={plan.changes}
