@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { render, screen, within } from '@testing-library/react'
+import { act, render, renderHook, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -25,8 +25,11 @@ import {
   PricingToolbar,
   type PricingToolbarProps,
 } from '../components/pricing-toolbar'
+import { useFilters } from '../hooks/use-filters'
 import { filterByQuotaType } from '../lib/filters'
 import type { PricingModel } from '../types'
+
+vi.mock('@tanstack/react-router', () => ({ useSearch: () => ({}) }))
 
 function toolbarProps(): PricingToolbarProps {
   return {
@@ -62,6 +65,22 @@ function toolbarProps(): PricingToolbarProps {
 }
 
 describe('pricing controls', () => {
+  it('uses the available default group when pricing finishes loading and preserves an explicit overview selection', () => {
+    const { result, rerender } = renderHook(
+      ({ group }: { group?: string }) => useFilters([], group),
+      { initialProps: { group: undefined as string | undefined } }
+    )
+    expect(result.current.groupFilter).toBe('all')
+    rerender({ group: 'premium' })
+    expect(result.current.groupFilter).toBe('premium')
+    act(() => result.current.setGroupFilter('all'))
+    rerender({ group: 'default' })
+    expect(result.current.groupFilter).toBe('all')
+    act(() => result.current.setGroupFilter('premium'))
+    expect(result.current.groupFilter).toBe('premium')
+    act(() => result.current.clearFilters())
+    expect(result.current.groupFilter).toBe('all')
+  })
   it.each<{
     name: string
     pricing: Partial<PricingModel>
@@ -240,7 +259,9 @@ describe('pricing controls', () => {
     expect(screen.getByRole('button', { name: /^Vendor A\s*2$/ })).toBeVisible()
     expect(screen.getByRole('button', { name: /^Vendor B\s*1$/ })).toBeVisible()
     expect(screen.getByRole('button', { name: /^Chat\s*2$/ })).toBeVisible()
-    expect(screen.getByRole('button', { name: /^Chat\s*1$/ })).toBeVisible()
+    expect(
+      screen.getByRole('button', { name: /^Chat endpoint\s*1$/ })
+    ).toBeVisible()
     expect(
       screen.getByRole('button', { name: /^Token-based\s*1$/ })
     ).toBeVisible()
@@ -258,7 +279,9 @@ describe('pricing controls', () => {
     expect(screen.getByRole('button', { name: /^Vendor A\s*1$/ })).toBeVisible()
     expect(screen.queryByRole('button', { name: /^Vendor B\s*1$/ })).toBeNull()
     expect(screen.getByRole('button', { name: /^Chat\s*1$/ })).toBeVisible()
-    expect(screen.getByRole('button', { name: /^Chat\s*0$/ })).toBeVisible()
+    expect(
+      screen.getByRole('button', { name: /^Chat endpoint\s*0$/ })
+    ).toBeVisible()
     expect(
       screen.getByRole('button', { name: /^Token-based\s*0$/ })
     ).toBeVisible()

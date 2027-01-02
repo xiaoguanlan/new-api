@@ -668,6 +668,15 @@ function ParamDescriptionCell(props: { param: SupportedParameter }) {
 
 function SupportedParametersSection(props: { model: PricingModel }) {
   const { t } = useTranslation()
+  const parameterTypes = {
+    string: t('Parameter type: string'),
+    integer: t('Parameter type: integer'),
+    number: t('Parameter type: number'),
+    boolean: t('Parameter type: boolean'),
+    enum: t('Parameter type: enum'),
+    object: t('Parameter type: object'),
+    array: t('Parameter type: array'),
+  }
   const params = useMemo(
     () => buildSupportedParameters(props.model),
     [props.model]
@@ -714,7 +723,7 @@ function SupportedParametersSection(props: { model: PricingModel }) {
                 variant='secondary'
                 className='h-7 rounded-full px-2.5 font-mono text-sm font-normal'
               >
-                {p.type}
+                {parameterTypes[p.type]}
               </Badge>
             ),
           },

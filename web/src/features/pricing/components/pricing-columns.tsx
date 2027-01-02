@@ -29,8 +29,10 @@ import { StatusBadge } from '@/components/status-badge'
 import { getLobeIcon } from '@/lib/lobe-icon'
 
 import { parseTags } from '../lib/filters'
+import { hasMeaiccPricing } from '../lib/meaicc-pricing'
 import type { PricingModel } from '../types'
 import { CachedPriceCell } from './cached-price-cell'
+import { MeaiccPriceCell } from './meaicc-price-cell'
 import { ModelBillingModeBadge } from './model-billing-mode-badge'
 import { ModelPriceCell, type ModelPriceCellOptions } from './model-price-cell'
 
@@ -38,7 +40,9 @@ import { ModelPriceCell, type ModelPriceCellOptions } from './model-price-cell'
 // Pricing Table Columns
 // ----------------------------------------------------------------------------
 
-export type PricingColumnsOptions = ModelPriceCellOptions
+export type PricingColumnsOptions = ModelPriceCellOptions & {
+  onModelClick?: (name: string, group?: string, channel?: string) => void
+}
 
 export function usePricingColumns(
   options: PricingColumnsOptions = {}
@@ -88,9 +92,16 @@ export function usePricingColumns(
       header: ({ column }) => (
         <DataTableColumnHeader column={column} title={t('Price')} />
       ),
-      cell: ({ row }) => (
-        <ModelPriceCell model={row.original} options={options} />
-      ),
+      cell: ({ row }) =>
+        hasMeaiccPricing(row.original) ? (
+          <MeaiccPriceCell
+            model={row.original}
+            options={options}
+            onDetails={options.onModelClick}
+          />
+        ) : (
+          <ModelPriceCell model={row.original} options={options} />
+        ),
       size: 180,
       enableSorting: false,
     },

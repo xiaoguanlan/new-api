@@ -53,7 +53,7 @@ function normalizeViewMode(value: unknown): ViewMode {
   return VIEW_MODES.CARD
 }
 
-export function useFilters(models: PricingModel[]) {
+export function useFilters(models: PricingModel[], defaultGroup?: string) {
   const search = useSearch({ from: '/pricing/' })
   const [filterState, setFilterState] = useState<FilterState>(() => ({
     search: search.search,
@@ -72,7 +72,7 @@ export function useFilters(models: PricingModel[]) {
   const debouncedSearchInput = useDebounce(searchInput, 200)
   const sortBy = filterState.sort || SORT_OPTIONS.NAME
   const vendorFilter = filterState.vendor || FILTER_ALL
-  const groupFilter = filterState.group || FILTER_ALL
+  const groupFilter = filterState.group || defaultGroup || FILTER_ALL
   const quotaTypeFilter = filterState.quotaType || QUOTA_TYPES.ALL
   const endpointTypeFilter = filterState.endpointType || ENDPOINT_TYPES.ALL
   const tagFilter = filterState.tag || FILTER_ALL
@@ -107,7 +107,7 @@ export function useFilters(models: PricingModel[]) {
     [updateFilters]
   )
   const setGroupFilter = useCallback(
-    (v: string) => updateFilters({ group: v === FILTER_ALL ? undefined : v }),
+    (v: string) => updateFilters({ group: v }),
     [updateFilters]
   )
   const setQuotaTypeFilter = useCallback(
@@ -192,7 +192,7 @@ export function useFilters(models: PricingModel[]) {
   const clearFilters = useCallback(() => {
     updateFilters({
       vendor: undefined,
-      group: undefined,
+      group: FILTER_ALL,
       quotaType: undefined,
       endpointType: undefined,
       tag: undefined,

@@ -21,6 +21,8 @@ import { useTranslation } from 'react-i18next'
 
 import { PublicLayout } from '@/components/layout'
 import { PageTransition } from '@/components/page-transition'
+import { cn } from '@/lib/utils'
+import { useAuthStore } from '@/stores/auth-store'
 
 import {
   LoadingSkeleton,
@@ -32,15 +34,31 @@ import {
   ModelCardGrid,
   ModelDetailsDrawer,
 } from './components'
+import { MeaiccCatalogControls } from './components/meaicc-catalog-controls'
 import { EXCLUDED_GROUPS, VIEW_MODES } from './constants'
 import { useFilters } from './hooks/use-filters'
 import { usePricingData } from './hooks/use-pricing-data'
+import {
+  filterMeaiccModels,
+  hasMeaiccPricing,
+  type MeaiccFacets,
+} from './lib/meaicc-pricing'
 
 export function Pricing() {
   const { t } = useTranslation()
   const [selectedModelName, setSelectedModelName] = useState<string | null>(
     null
   )
+  const [detailContext, setDetailContext] = useState<{
+    group?: string
+    channel?: string
+  }>({})
+  const [facets, setFacets] = useState<MeaiccFacets>({
+    modality: 'all',
+    resolution: 'all',
+    reference: 'all',
+  })
+  const userGroup = useAuthStore((state) => state.auth.user?.group)
 
   const {
     models,
@@ -53,6 +71,22 @@ export function Pricing() {
     priceRate,
     usdExchangeRate,
   } = usePricingData()
+  const availableGroups = useMemo(
+    () =>
+      Object.keys(usableGroup || {}).filter(
+        (g) => !EXCLUDED_GROUPS.includes(g)
+      ),
+    [usableGroup]
+  )
+
+  const meaiccEnabled = models.some(hasMeaiccPricing)
+  let defaultGroup: string | undefined
+  if (meaiccEnabled) {
+    defaultGroup =
+      userGroup && availableGroups.includes(userGroup)
+        ? userGroup
+        : availableGroups[0]
+  }
 
   const {
     searchInput,
@@ -75,17 +109,41 @@ export function Pricing() {
     setTokenUnit,
     setViewMode,
     setShowRechargePrice,
-    filteredModels,
+    filteredModels: baseFilteredModels,
     hasActiveFilters,
     activeFilterCount,
     availableTags,
     clearFilters,
     clearSearch,
-  } = useFilters(models || [])
+  } = useFilters(models || [], defaultGroup)
 
-  const handleModelClick = useCallback((modelName: string) => {
-    setSelectedModelName(modelName)
-  }, [])
+  const filteredModels = useMemo(
+    () => filterMeaiccModels(baseFilteredModels, groupFilter, facets),
+    [baseFilteredModels, groupFilter, facets]
+  )
+
+  const handleGroupChange = useCallback(
+    (value: string) => {
+      setGroupFilter(value)
+      setFacets({ modality: 'all', resolution: 'all', reference: 'all' })
+    },
+    [setGroupFilter]
+  )
+  const handleResetFilters = useCallback(() => {
+    clearFilters()
+    setFacets({ modality: 'all', resolution: 'all', reference: 'all' })
+  }, [clearFilters])
+  const facetCount = Object.values(facets).filter(
+    (value) => value !== 'all'
+  ).length
+
+  const handleModelClick = useCallback(
+    (modelName: string, group?: string, channel?: string) => {
+      setSelectedModelName(modelName)
+      setDetailContext({ group: group ?? groupFilter, channel })
+    },
+    [groupFilter]
+  )
 
   const selectedModel = useMemo(
     () =>
@@ -97,17 +155,10 @@ export function Pricing() {
     [models, selectedModelName]
   )
 
-  const availableGroups = useMemo(
-    () =>
-      Object.keys(usableGroup || {}).filter(
-        (g) => !EXCLUDED_GROUPS.includes(g)
-      ),
-    [usableGroup]
-  )
-
   const handleClearAll = useCallback(() => {
     clearFilters()
     clearSearch()
+    setFacets({ modality: 'all', resolution: 'all', reference: 'all' })
   }, [clearFilters, clearSearch])
 
   const renderPricingContent = () => {
@@ -115,7 +166,7 @@ export function Pricing() {
       return (
         <EmptyState
           searchQuery={searchInput}
-          hasActiveFilters={hasActiveFilters}
+          hasActiveFilters={hasActiveFilters || facetCount > 0}
           onClearFilters={handleClearAll}
         />
       )
@@ -177,20 +228,42 @@ export function Pricing() {
           }}
         />
         <PageTransition className='relative mx-auto w-full max-w-[1800px] px-3 pt-16 pb-8 sm:px-6 sm:pt-20 sm:pb-10 xl:px-8'>
-          <header className='mx-auto mb-5 max-w-3xl pt-5 text-center sm:mb-10 sm:pt-10'>
-            <h1 className='text-[clamp(2rem,5.5vw,3.5rem)] leading-[1.15] font-bold tracking-tight'>
-              {t('Model Square')}
-            </h1>
-            <p className='text-muted-foreground/80 mt-3 text-sm sm:mt-4 sm:text-base'>
-              {t('This site currently has {{count}} models enabled', {
-                count: models?.length || 0,
-              })}
-            </p>
-            <p className='text-muted-foreground/60 mx-auto mt-2 max-w-2xl text-xs leading-relaxed sm:text-sm'>
-              {t(
-                'Discover curated AI models, compare pricing and capabilities, and choose the right model for every scenario.'
+          <header
+            className={cn(
+              meaiccEnabled
+                ? 'mb-4 grid items-center gap-3 pt-4 lg:grid-cols-[auto_1fr]'
+                : 'mx-auto mb-5 max-w-3xl pt-5 text-center sm:mb-10 sm:pt-10'
+            )}
+          >
+            <div>
+              <h1
+                className={cn(
+                  'leading-[1.15] font-bold tracking-tight',
+                  meaiccEnabled ? 'text-2xl' : 'text-[clamp(2rem,5.5vw,3.5rem)]'
+                )}
+              >
+                {t('Model Square')}
+              </h1>
+              <p
+                className={cn(
+                  'text-muted-foreground/80',
+                  meaiccEnabled
+                    ? 'mt-1 text-xs'
+                    : 'mt-3 text-sm sm:mt-4 sm:text-base'
+                )}
+              >
+                {t('This site currently has {{count}} models enabled', {
+                  count: models?.length || 0,
+                })}
+              </p>
+              {!meaiccEnabled && (
+                <p className='text-muted-foreground/60 mx-auto mt-2 max-w-2xl text-xs leading-relaxed sm:text-sm'>
+                  {t(
+                    'Discover curated AI models, compare pricing and capabilities, and choose the right model for every scenario.'
+                  )}
+                </p>
               )}
-            </p>
+            </div>
             <SearchBar
               value={searchInput}
               onChange={setSearchInput}
@@ -198,7 +271,11 @@ export function Pricing() {
               placeholder={t(
                 'Search model name, provider, endpoint, or tag...'
               )}
-              className='mx-auto mt-4 max-w-2xl sm:mt-6'
+              className={
+                meaiccEnabled
+                  ? 'w-full lg:max-w-2xl lg:justify-self-end'
+                  : 'mx-auto mt-4 max-w-2xl sm:mt-6'
+              }
             />
           </header>
 
@@ -212,15 +289,15 @@ export function Pricing() {
               onQuotaTypeChange={setQuotaTypeFilter}
               onEndpointTypeChange={setEndpointTypeFilter}
               onVendorChange={setVendorFilter}
-              onGroupChange={setGroupFilter}
+              onGroupChange={handleGroupChange}
               onTagChange={setTagFilter}
               vendors={vendors || []}
               groups={availableGroups}
               groupRatios={groupRatio}
               tags={availableTags}
               models={models || []}
-              hasActiveFilters={hasActiveFilters}
-              onClearFilters={clearFilters}
+              hasActiveFilters={hasActiveFilters || facetCount > 0}
+              onClearFilters={handleResetFilters}
               className='hover-scrollbar sticky top-20 hidden max-h-[calc(100dvh-6rem)] self-start overflow-y-auto xl:block'
             />
 
@@ -244,24 +321,38 @@ export function Pricing() {
                 onQuotaTypeChange={setQuotaTypeFilter}
                 onEndpointTypeChange={setEndpointTypeFilter}
                 onVendorChange={setVendorFilter}
-                onGroupChange={setGroupFilter}
+                onGroupChange={handleGroupChange}
                 onTagChange={setTagFilter}
                 vendors={vendors || []}
                 groups={availableGroups}
                 groupRatios={groupRatio}
                 tags={availableTags}
                 models={models || []}
-                hasActiveFilters={hasActiveFilters}
-                activeFilterCount={activeFilterCount}
-                onClearFilters={clearFilters}
+                hasActiveFilters={hasActiveFilters || facetCount > 0}
+                activeFilterCount={activeFilterCount + facetCount}
+                onClearFilters={handleResetFilters}
               />
 
+              {meaiccEnabled && (
+                <MeaiccCatalogControls
+                  models={models}
+                  groups={availableGroups}
+                  groupRatio={groupRatio}
+                  group={groupFilter}
+                  onGroupChange={handleGroupChange}
+                  facets={facets}
+                  onFacetsChange={setFacets}
+                />
+              )}
               {renderPricingContent()}
             </main>
           </div>
 
           {selectedModel && (
             <ModelDetailsDrawer
+              key={`${selectedModelName}:${detailContext.group}:${detailContext.channel}`}
+              selectedGroup={detailContext.group}
+              initialChannel={detailContext.channel}
               open={Boolean(selectedModel)}
               onOpenChange={(open) => {
                 if (!open) setSelectedModelName(null)

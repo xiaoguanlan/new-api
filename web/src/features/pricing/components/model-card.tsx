@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { ChevronRight } from 'lucide-react'
-import { memo, useMemo, type ReactNode } from 'react'
+import { memo, useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { CopyButton } from '@/components/copy-button'
@@ -37,16 +37,18 @@ import {
   isUnconfiguredTaskUsageModel,
 } from '../lib/dynamic-price'
 import { parseTags } from '../lib/filters'
+import { getMeaiccChannels, hasMeaiccPricing } from '../lib/meaicc-pricing'
 import { isTokenBasedModel } from '../lib/model-helpers'
 import { formatPrice, formatRequestPrice } from '../lib/price'
 import { taskPriceLabel, taskUsageUnitLabel } from '../lib/task-price-display'
 import type { PricingModel, PriceType, TokenUnit } from '../types'
+import { MeaiccModelPricing } from './meaicc-model-pricing'
 import { ModelBillingModeBadge } from './model-billing-mode-badge'
 import { ModelPerfBadge, type ModelPerfBadgeData } from './model-perf-badge'
 
 export interface ModelCardProps {
   model: PricingModel
-  onClick: (modelName: string) => void
+  onClick: (modelName: string, group?: string, channel?: string) => void
   priceRate?: number
   usdExchangeRate?: number
   tokenUnit?: TokenUnit
@@ -57,6 +59,16 @@ export interface ModelCardProps {
 
 export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
   const { t, i18n } = useTranslation()
+  const [channelChoice, setChannelChoice] = useState('')
+  const meaicc = hasMeaiccPricing(props.model)
+  const group = props.selectedGroup ?? 'all'
+  const channels = getMeaiccChannels(props.model, group)
+  const hasOther = props.model.other_channel_groups?.some(
+    (value) => value === group || value === 'all'
+  )
+  const channel =
+    channels.find((item) => String(item.channel_id) === channelChoice) ??
+    (hasOther && channelChoice === '__other__' ? undefined : channels[0])
   const tokenUnit = props.tokenUnit ?? DEFAULT_TOKEN_UNIT
   const priceRate = props.priceRate ?? 1
   const usdExchangeRate = props.usdExchangeRate ?? 1
@@ -79,14 +91,16 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
       showRechargePrice,
       priceRate,
       usdExchangeRate,
-      groupRatioMultiplier: getDynamicDisplayGroupRatio(
-        props.model,
-        props.selectedGroup
-      ),
+      groupRatioMultiplier:
+        meaicc && group !== 'all'
+          ? (props.model.group_ratio?.[group] ?? 1)
+          : getDynamicDisplayGroupRatio(props.model, props.selectedGroup),
     }),
     [
       props.model,
       props.selectedGroup,
+      meaicc,
+      group,
       billingTime,
       tokenUnit,
       showRechargePrice,
@@ -325,25 +339,35 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
             </div>
           )}
         </div>
-        <div
-          role='group'
-          aria-label={t('Pricing')}
-          className='mt-auto flex min-w-0 flex-col gap-1.5'
-        >
-          <ModelBillingModeBadge model={props.model} appearance='caption' />
-          {dynamicSummary?.providerCount && (
-            <span className='text-muted-foreground text-xs break-words'>
-              {t('{{count}} providers', {
-                count: dynamicSummary.providerCount,
-              })}
-              {dynamicSummary.hasUnconfiguredProviders &&
-                ` · ${t('Not configured for some providers')}`}
-            </span>
-          )}
-          <div className='grid grid-cols-[repeat(auto-fit,minmax(88px,1fr))] gap-x-3 gap-y-2'>
-            {priceSummary}
+        {meaicc ? (
+          <MeaiccModelPricing
+            model={props.model}
+            group={group}
+            channelChoice={channelChoice}
+            onChannelChange={setChannelChoice}
+            options={dynamicPriceOptions}
+          />
+        ) : (
+          <div
+            role='group'
+            aria-label={t('Pricing')}
+            className='mt-auto flex min-w-0 flex-col gap-1.5'
+          >
+            <ModelBillingModeBadge model={props.model} appearance='caption' />
+            {dynamicSummary?.providerCount && (
+              <span className='text-muted-foreground text-xs break-words'>
+                {t('{{count}} providers', {
+                  count: dynamicSummary.providerCount,
+                })}
+                {dynamicSummary.hasUnconfiguredProviders &&
+                  ` · ${t('Not configured for some providers')}`}
+              </span>
+            )}
+            <div className='grid grid-cols-[repeat(auto-fit,minmax(88px,1fr))] gap-x-3 gap-y-2'>
+              {priceSummary}
+            </div>
           </div>
-        </div>
+        )}
         {(groups.length > 0 || endpoints.length > 0) && (
           <dl
             className={cn(
@@ -402,7 +426,15 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
           <Button
             variant='ghost'
             size='sm'
-            onClick={() => props.onClick(props.model.model_name || '')}
+            onClick={() => {
+              if (meaicc && group !== 'all') {
+                props.onClick(
+                  props.model.model_name,
+                  group,
+                  channel ? String(channel.channel_id) : '__other__'
+                )
+              } else props.onClick(props.model.model_name || '')
+            }}
           >
             {t('Details')}
             <ChevronRight aria-hidden className='size-3.5' />

@@ -24,15 +24,17 @@ import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { getPerfMetricsSummary } from '@/features/performance-metrics/api'
 import { requireServerSuccess } from '@/lib/server-error-message'
+import { cn } from '@/lib/utils'
 
 import { DEFAULT_PRICING_PAGE_SIZE, DEFAULT_TOKEN_UNIT } from '../constants'
+import { hasMeaiccPricing } from '../lib/meaicc-pricing'
 import type { PricingModel, TokenUnit } from '../types'
 import { ModelCard } from './model-card'
 import type { ModelPerfBadgeData } from './model-perf-badge'
 
 export interface ModelCardGridProps {
   models: PricingModel[]
-  onModelClick: (modelName: string) => void
+  onModelClick: (modelName: string, group?: string, channel?: string) => void
   priceRate?: number
   usdExchangeRate?: number
   tokenUnit?: TokenUnit
@@ -93,7 +95,14 @@ export const ModelCardGrid = memo(function ModelCardGrid(
 
   return (
     <div className='flex flex-col gap-4 sm:gap-5'>
-      <div className='grid grid-cols-1 gap-3 sm:gap-4 md:grid-cols-2 xl:grid-cols-3'>
+      <div
+        className={cn(
+          'grid grid-cols-1 gap-3 sm:gap-4 md:grid-cols-2',
+          props.models.some(hasMeaiccPricing)
+            ? '2xl:grid-cols-3'
+            : 'xl:grid-cols-3'
+        )}
+      >
         {pagedModels.map((model) => (
           <ModelCard
             key={model.id ?? model.model_name}

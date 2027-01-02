@@ -16,8 +16,11 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
+import i18next from 'i18next'
 import { expect, it, vi } from 'vitest'
+
+import zh from '@/i18n/locales/zh.json'
 
 import { ModelDetailsApi } from '../components/model-details-api'
 import type { PricingModel } from '../types'
@@ -89,6 +92,25 @@ it('renders the plugin-declared request parameters instead of chat params', () =
   expect(screen.queryByText('temperature')).not.toBeInTheDocument()
 })
 
+it('shows Chinese parameter type names while preserving the API parameter identifiers', async () => {
+  i18next.addResourceBundle('zhCN', 'translation', zh.translation, true, true)
+  await act(async () => {
+    await i18next.changeLanguage('zhCN')
+  })
+  try {
+    render(<ModelDetailsApi model={taskModel()} endpointMap={{}} />)
+    expect(screen.getByText('字符串')).toBeVisible()
+    expect(screen.getAllByText('整数').length).toBeGreaterThan(0)
+    expect(screen.getByText('枚举')).toBeVisible()
+    expect(screen.getByText('duration')).toBeVisible()
+    expect(screen.queryByText('integer')).not.toBeInTheDocument()
+  } finally {
+    await act(async () => {
+      await i18next.changeLanguage('en')
+    })
+  }
+})
+
 it('builds a /v1/videos sample from the declared parameters', () => {
   render(
     <ModelDetailsApi
@@ -152,10 +174,10 @@ it('hides the model and reference material columns from the resolution list', ()
       },
     ],
   }
-  const { rerender } = render(<ModelDetailsApi model={model} endpointMap={{}} />)
-  expect(
-    screen.getByRole('columnheader', { name: 'Resolution' })
-  ).toBeVisible()
+  const { rerender } = render(
+    <ModelDetailsApi model={model} endpointMap={{}} />
+  )
+  expect(screen.getByRole('columnheader', { name: 'Resolution' })).toBeVisible()
   expect(
     screen.queryByRole('columnheader', { name: 'Model' })
   ).not.toBeInTheDocument()
@@ -184,9 +206,7 @@ it('hides the model and reference material columns from the resolution list', ()
       endpointMap={{}}
     />
   )
-  expect(
-    screen.getByRole('columnheader', { name: 'Provider' })
-  ).toBeVisible()
+  expect(screen.getByRole('columnheader', { name: 'Provider' })).toBeVisible()
   expect(screen.getByText('Meaicc')).toBeVisible()
   expect(screen.getByText('Other provider')).toBeVisible()
 })

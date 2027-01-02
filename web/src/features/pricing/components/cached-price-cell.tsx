@@ -28,6 +28,7 @@ import {
   getDynamicPricingSummary,
   isUnconfiguredTaskUsageModel,
 } from '../lib/dynamic-price'
+import { hasMeaiccPricing } from '../lib/meaicc-pricing'
 import { isTokenBasedModel } from '../lib/model-helpers'
 import { formatPrice, stripTrailingZeros } from '../lib/price'
 import type { PricingModel } from '../types'
@@ -74,6 +75,10 @@ export function CachedPriceCell(props: {
       currency,
     ]
   )
+
+  if (hasMeaiccPricing(model)) {
+    return <span className='text-muted-foreground'>—</span>
+  }
 
   if (dynamicSummary) {
     if (dynamicSummary.isSpecialExpression) {

@@ -61,6 +61,7 @@ import { PluginIcon } from '@/features/task-plugins/components/plugin-icon'
 import { getLobeIcon } from '@/lib/lobe-icon'
 import { requireServerSuccess } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
+import { useAuthStore } from '@/stores/auth-store'
 import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import { DEFAULT_TOKEN_UNIT } from '../constants'
@@ -81,6 +82,7 @@ import {
   type DynamicPricingTier,
 } from '../lib/dynamic-price'
 import { parseTags } from '../lib/filters'
+import { getMeaiccChannels, withMeaiccChannel } from '../lib/meaicc-pricing'
 import { getAvailableGroups, isTokenBasedModel } from '../lib/model-helpers'
 import { withPluginPricing } from '../lib/plugin-pricing'
 import { formatFixedPrice, formatGroupPrice } from '../lib/price'
@@ -101,9 +103,12 @@ import type {
   ModelCapability,
   PriceType,
   PricingModel,
+  PricingChannel,
   TokenUnit,
 } from '../types'
 import { DynamicPricingBreakdown } from './dynamic-pricing-breakdown'
+import { MeaiccChannelSelector } from './meaicc-channel-selector'
+import { MeaiccPricingTable } from './meaicc-pricing-table'
 import { ModelBillingModeBadge } from './model-billing-mode-badge'
 import { ModelDetailsApi } from './model-details-api'
 import { ModelDetailsPerformance } from './model-details-performance'
@@ -287,7 +292,7 @@ function OverviewSummaryGrid(props: { model: PricingModel }) {
     <div className='bg-muted/20 grid overflow-hidden rounded-lg border sm:grid-cols-3 sm:divide-x'>
       <OverviewMetric
         icon={Timer}
-        label='TPS'
+        label={t('Throughput')}
         value={formatThroughput(avgTps)}
       />
       <OverviewMetric
@@ -1525,6 +1530,8 @@ const TAB_META: Record<
 }
 
 export interface ModelDetailsContentProps {
+  selectedGroup?: string
+  initialChannel?: string
   model: PricingModel
   groupRatio: Record<string, number>
   usableGroup: Record<string, { desc: string; ratio: number }>
@@ -1538,8 +1545,9 @@ export interface ModelDetailsContentProps {
 
 export function ModelDetailsContent(props: ModelDetailsContentProps) {
   const { t } = useTranslation()
+  const userGroup = useAuthStore((state) => state.auth.user?.group)
   const [groupChoice, setGroupChoice] = useState('')
-  const [channelChoice, setChannelChoice] = useState('')
+  const [channelChoice, setChannelChoice] = useState(props.initialChannel ?? '')
   if (
     !props.model.has_channel_pricing &&
     !props.model.channel_pricing?.length
@@ -1551,11 +1559,18 @@ export function ModelDetailsContent(props: ModelDetailsContentProps) {
       props.model.enable_groups.includes(group) ||
       props.model.enable_groups.includes('all')
   )
-  const group = groups.includes(groupChoice) ? groupChoice : (groups[0] ?? '')
-  const channels = (props.model.channel_pricing ?? []).filter((channel) =>
-    channel.enable_groups.includes(group)
+  const requestedGroup =
+    groupChoice ||
+    (props.selectedGroup !== 'all' ? props.selectedGroup : undefined) ||
+    userGroup ||
+    ''
+  const group = groups.includes(requestedGroup)
+    ? requestedGroup
+    : (groups[0] ?? '')
+  const channels = getMeaiccChannels(props.model, group)
+  const hasOther = props.model.other_channel_groups?.some(
+    (value) => value === group || value === 'all'
   )
-  const hasOther = props.model.other_channel_groups?.includes(group)
   const selected = channels.find(
     (channel) => String(channel.channel_id) === channelChoice
   )
@@ -1564,22 +1579,7 @@ export function ModelDetailsContent(props: ModelDetailsContentProps) {
     (hasOther && channelChoice === '__other__' ? undefined : channels[0])
   let model = props.model
   if (channel) {
-    model = {
-      ...props.model,
-      billing_expr: channel.billing_expr,
-      billing_mode: channel.billing_mode,
-      billing_usage_schema: channel.billing_usage_schema,
-      billing_usage_examples: undefined,
-      billing_plugin_variants: undefined,
-      request_parameters: channel.request_parameters,
-      enable_groups: [group],
-      group_ratio: { [group]: props.groupRatio[group] ?? 1 },
-      model_resolutions: channel.resolutions.map((row) => ({
-        ...row,
-        plugin_key: 'meaicc',
-        plugin_name: channel.channel_name,
-      })),
-    }
+    model = withMeaiccChannel(props.model, channel, group)
   } else if (hasOther) {
     model = {
       ...props.model,
@@ -1595,46 +1595,40 @@ export function ModelDetailsContent(props: ModelDetailsContentProps) {
     model.billing_usage_schema = other?.billing_usage_schema
     model.request_parameters = undefined
   }
-  let channelControl: React.ReactNode = null
-  if (channels.length > 1 || hasOther) {
-    channelControl = (
-      <Combobox
-        aria-label={t('Channel')}
-        value={channel ? String(channel.channel_id) : '__other__'}
-        options={[
-          ...channels.map((item) => ({
-            value: String(item.channel_id),
-            label: item.channel_name,
-          })),
-          ...(hasOther
-            ? [{ value: '__other__', label: t('Other providers') }]
-            : []),
-        ]}
-        onValueChange={(value) => setChannelChoice(value ?? '')}
-      />
-    )
-  } else if (channel) {
-    channelControl = (
-      <p className='self-center text-sm'>
-        {t('Channel')}: {channel.channel_name}
-      </p>
-    )
-  }
   const selector = (
-    <div className='grid gap-3 sm:grid-cols-2'>
-      <Combobox
-        aria-label={t('Group')}
-        value={group}
-        options={groups.map((value) => ({
-          value,
-          label: props.usableGroup[value]?.desc || value,
-        }))}
-        onValueChange={(value) => {
-          setGroupChoice(value ?? '')
-          setChannelChoice('')
-        }}
-      />
-      {channelControl}
+    <div className='space-y-2'>
+      <div className='grid gap-3 sm:grid-cols-2'>
+        <Combobox
+          aria-label={t('Group')}
+          value={group}
+          options={groups.map((value) => ({
+            value,
+            label: props.usableGroup[value]?.desc || value,
+          }))}
+          onValueChange={(value) => {
+            setGroupChoice(value ?? '')
+            setChannelChoice('')
+          }}
+        />
+        <MeaiccChannelSelector
+          channels={channels}
+          value={channel ? String(channel.channel_id) : '__other__'}
+          hasOther={hasOther}
+          onChange={setChannelChoice}
+        />
+      </div>
+      <p className='text-muted-foreground text-xs'>
+        {t('Effective group multiplier: {{ratio}}×', {
+          ratio: props.groupRatio[group] ?? 1,
+        })}
+      </p>
+      {channels.length > 1 && (
+        <p className='text-muted-foreground text-xs'>
+          {t(
+            'Channel selection previews pricing only; API routing is unchanged.'
+          )}
+        </p>
+      )}
     </div>
   )
   if (!channel && !hasOther) {
@@ -1652,6 +1646,7 @@ export function ModelDetailsContent(props: ModelDetailsContentProps) {
       model={model}
       usableGroup={group ? { [group]: props.usableGroup[group] } : {}}
       selectedChannel={Boolean(channel)}
+      channelPricing={channel}
       groupChannelSelector={selector}
     />
   )
@@ -1660,6 +1655,7 @@ export function ModelDetailsContent(props: ModelDetailsContentProps) {
 function SelectedModelDetailsContent(
   props: ModelDetailsContentProps & {
     selectedChannel?: boolean
+    channelPricing?: PricingChannel
     groupChannelSelector?: React.ReactNode
   }
 ) {
@@ -1696,7 +1692,11 @@ function SelectedModelDetailsContent(
                 className='h-8 min-w-0 gap-1.5 rounded-md px-3 text-xs sm:text-sm'
               >
                 <Icon className='size-3.5' />
-                <span className='truncate'>{t(TAB_META[value].labelKey)}</span>
+                <span className='truncate'>
+                  {value === 'api' && props.selectedChannel
+                    ? t('API access')
+                    : t(TAB_META[value].labelKey)}
+                </span>
               </TabsTrigger>
             )
           })}
@@ -1704,10 +1704,25 @@ function SelectedModelDetailsContent(
 
         <TabsContent value='overview' className='space-y-6 outline-none'>
           <OverviewSummaryGrid model={props.model} />
-          <ModelResolutionList model={props.model} />
+          {!props.channelPricing && <ModelResolutionList model={props.model} />}
 
           <section className='bg-card/60 space-y-5 rounded-xl border p-4 shadow-sm'>
             <SectionTitle>{t('Pricing')}</SectionTitle>
+            {props.channelPricing &&
+              props.channelPricing.resolutions.length > 0 && (
+                <MeaiccPricingTable
+                  model={props.model}
+                  channel={props.channelPricing}
+                  options={{
+                    tokenUnit: props.tokenUnit,
+                    showRechargePrice,
+                    priceRate: props.priceRate,
+                    usdExchangeRate: props.usdExchangeRate,
+                    groupRatioMultiplier:
+                      props.groupRatio[props.model.enable_groups[0]] ?? 1,
+                  }}
+                />
+              )}
             {showBasePrices && !props.selectedChannel && (
               <PriceSection
                 model={props.model}
@@ -1728,22 +1743,25 @@ function SelectedModelDetailsContent(
                 }}
               />
             )}
-            <GroupPricingSection
-              model={props.model}
-              groupRatio={props.groupRatio}
-              usableGroup={props.usableGroup}
-              autoGroups={props.autoGroups}
-              priceRate={props.priceRate}
-              usdExchangeRate={props.usdExchangeRate}
-              tokenUnit={props.tokenUnit}
-              showRechargePrice={showRechargePrice}
-              outputVideoBilling={
-                props.selectedChannel ||
-                props.model.model_resolutions?.some(
-                  (row) => row.plugin_key === 'meaicc'
-                )
-              }
-            />
+            {(!props.channelPricing ||
+              props.channelPricing.resolutions.length === 0) && (
+              <GroupPricingSection
+                model={props.model}
+                groupRatio={props.groupRatio}
+                usableGroup={props.usableGroup}
+                autoGroups={props.autoGroups}
+                priceRate={props.priceRate}
+                usdExchangeRate={props.usdExchangeRate}
+                tokenUnit={props.tokenUnit}
+                showRechargePrice={showRechargePrice}
+                outputVideoBilling={
+                  props.selectedChannel ||
+                  props.model.model_resolutions?.some(
+                    (row) => row.plugin_key === 'meaicc'
+                  )
+                }
+              />
+            )}
           </section>
 
           <ModelBackendDetailsSection model={props.model} />
@@ -1883,6 +1901,7 @@ export function ModelDetails() {
         </Button>
 
         <ModelDetailsContent
+          selectedGroup={search.group}
           model={model}
           groupRatio={groupRatio || {}}
           usableGroup={usableGroup || {}}
